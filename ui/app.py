@@ -14,7 +14,13 @@ importlib.reload(live_fetcher)
 importlib.reload(retriever_mod)
 importlib.reload(agent_mod)
 
-from src.pipelines.live_fetcher import fetch_live_clinical_trials, fetch_live_fda_events, load_lakehouse_tables
+from src.pipelines.live_fetcher import (
+    fetch_live_clinical_trials,
+    fetch_live_fda_events,
+    load_lakehouse_tables,
+    TRIALS_CSV,
+    FDA_CSV,
+)
 from src.agents.copilot_agent import run_copilot_workflow
 
 st.set_page_config(page_title="Pharma Regulated Agentic RAG", page_icon="🧬", layout="wide")
@@ -24,20 +30,54 @@ st.caption("Governed Clinical Trials & Pharmacovigilance Intelligence | Live NIH
 
 with st.sidebar:
     st.header("1. Live Regulatory Data Sync")
-    sponsor_input = st.text_input("Clinical Trial Sponsor", value="Regeneron")
-    drug_input = st.text_input("FDA Drug Product (FAERS)", value="DUPIXENT")
+    sponsor_input = st.text_input("Clinical Trial Sponsor", value="Regeneron", help="e.g., Pfizer, Novartis, AstraZeneca, Sun Pharma")
+    drug_input = st.text_input("FDA Drug Product (FAERS)", value="DUPIXENT", help="e.g., ELIQUIS, ENTRESTO, TAGRISSO, METFORMIN")
 
     if st.button("🔄 Sync Live API Data", use_container_width=True):
         with st.spinner("Ingesting live records from ClinicalTrials.gov & openFDA..."):
+            trials_msg, fda_msg = "", ""
             try:
                 t_df = fetch_live_clinical_trials(sponsor=sponsor_input, limit=15)
+                trials_msg = f"ClinicalTrials.gov: +{len(t_df)} trials"
+            except Exception:
+                trials_msg = "ClinicalTrials.gov: rate-limited on cloud IP (kept CSV records)"
+
+            try:
                 f_df = fetch_live_fda_events(drug_name=drug_input, limit=15)
-                st.success(f"Synced {len(t_df)} trials & {len(f_df)} FDA safety reports!")
+                fda_msg = f"openFDA FAERS: +{len(f_df)} safety reports"
             except Exception as e:
-                st.warning(f"Live API note: {e} (Using governed CSV baseline records)")
+                fda_msg = f"openFDA FAERS: {e}"
+
+            st.info(f"{trials_msg}\n\n{fda_msg}")
+
+    if st.button("🗑️ Reset to Baseline CSV Data", use_container_width=True):
+        if TRIALS_CSV.exists():
+            TRIALS_CSV.unlink()
+        if FDA_CSV.exists():
+            FDA_CSV.unlink()
+        st.success("Reset to default baseline CSV records!")
+        st.rerun()
 
     st.divider()
-    st.header("2. Access Governance (RBAC)")
+    st.header("2. Upload Custom CSV (Optional)")
+    uploaded_trials = st.file_uploader("Upload Clinical Trials CSV", type=["csv"])
+    if uploaded_trials is not None:
+        up_t_df = pd.read_csv(uploaded_trials, dtype=str).fillna("")
+        if "classification" not in up_t_df.columns:
+            up_t_df["classification"] = "PUBLIC_REGULATORY"
+        up_t_df.to_csv(TRIALS_CSV, index=False)
+        st.success(f"Loaded {len(up_t_df)} custom trial rows!")
+
+    uploaded_fda = st.file_uploader("Upload Safety Events CSV", type=["csv"])
+    if uploaded_fda is not None:
+        up_f_df = pd.read_csv(uploaded_fda, dtype=str).fillna("")
+        if "classification" not in up_f_df.columns:
+            up_f_df["classification"] = "RESTRICTED_PV_DATA"
+        up_f_df.to_csv(FDA_CSV, index=False)
+        st.success(f"Loaded {len(up_f_df)} custom safety rows!")
+
+    st.divider()
+    st.header("3. Access Governance (RBAC)")
     user_role = st.selectbox(
         "Active User Role",
         ["Clinical_Scientist", "Safety_Officer", "External_Auditor"],
@@ -45,7 +85,7 @@ with st.sidebar:
     )
 
     st.divider()
-    st.header("3. LLM Engine (Optional)")
+    st.header("4. LLM Engine (Optional)")
     api_key = st.text_input("OpenAI API Key (Optional)", type="password", placeholder="Leave blank for local grounded mode")
 
 trials_df, fda_df = load_lakehouse_tables()
