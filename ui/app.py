@@ -10,7 +10,7 @@ from src.agents.copilot_agent import run_copilot_workflow
 st.set_page_config(page_title="Pharma Regulated Agentic RAG", page_icon="🧬", layout="wide")
 
 st.title("🧬 Pharma Regulated Agentic AI & RAG Copilot")
-st.caption("Governed Clinical Trials & Pharmacovigilance Intelligence | Live NIH ClinicalTrials.gov v2 + openFDA Lakehouse")
+st.caption("Governed Clinical Trials & Pharmacovigilance Intelligence | Live NIH ClinicalTrials.gov v2 + openFDA CSV Lakehouse")
 
 with st.sidebar:
     st.header("1. Live Regulatory Data Sync")
@@ -24,7 +24,7 @@ with st.sidebar:
                 f_df = fetch_live_fda_events(drug_name=drug_input, limit=15)
                 st.success(f"Synced {len(t_df)} trials & {len(f_df)} FDA safety reports!")
             except Exception as e:
-                st.error(f"API Sync Error: {e}")
+                st.warning(f"Live API note: {e} (Using governed CSV baseline records)")
 
     st.divider()
     st.header("2. Access Governance (RBAC)")
@@ -39,13 +39,6 @@ with st.sidebar:
     api_key = st.text_input("OpenAI API Key (Optional)", type="password", placeholder="Leave blank for local grounded mode")
 
 trials_df, fda_df = load_lakehouse_tables()
-if trials_df.empty:
-    with st.spinner("Initializing lakehouse with live Regeneron & openFDA data..."):
-        try:
-            trials_df = fetch_live_clinical_trials(sponsor="Regeneron", limit=12)
-            fda_df = fetch_live_fda_events(drug_name="DUPIXENT", limit=12)
-        except Exception:
-            pass
 
 col1, col2, col3, col4 = st.columns(4)
 col1.metric("Governed Clinical Trials", len(trials_df))
@@ -53,7 +46,7 @@ col2.metric("FDA Safety Reports (FAERS)", len(fda_df) if user_role != "External_
 col3.metric("Active RBAC Role", user_role)
 col4.metric("PII/PHI Guardrails", "Active (Auto-Redact)")
 
-tab_copilot, tab_lakehouse, tab_audit = st.tabs(["🤖 Agentic Copilot", "🗄️ Governed Lakehouse Data", "🛡️ Compliance Audit Trail"])
+tab_copilot, tab_lakehouse, tab_audit = st.tabs(["🤖 Agentic Copilot", "🗄️ Governed CSV Tables", "🛡️ Compliance Audit Trail"])
 
 with tab_copilot:
     sample_prompts = [
@@ -90,13 +83,26 @@ with tab_copilot:
                 st.caption(doc["content"])
 
 with tab_lakehouse:
-    st.subheader("Silver Layer: Live ClinicalTrials.gov Protocols")
+    st.subheader("Silver Layer CSV: ClinicalTrials.gov Protocols")
     st.dataframe(trials_df, use_container_width=True)
-    st.subheader("Silver Layer: Live openFDA Adverse Event Reports")
+    st.download_button(
+        "⬇️ Download Clinical Trials CSV",
+        trials_df.to_csv(index=False).encode("utf-8"),
+        "silver_clinical_trials.csv",
+        "text/csv"
+    )
+
+    st.subheader("Silver Layer CSV: openFDA Adverse Event Reports")
     if user_role == "External_Auditor":
         st.warning("Access Denied by RBAC Policy: `External_Auditor` role cannot view `RESTRICTED_PV_DATA`.")
     else:
         st.dataframe(fda_df, use_container_width=True)
+        st.download_button(
+            "⬇️ Download FDA FAERS CSV",
+            fda_df.to_csv(index=False).encode("utf-8"),
+            "silver_fda_events.csv",
+            "text/csv"
+        )
 
 with tab_audit:
     st.subheader("Immutable AI Governance & Lineage Log")
