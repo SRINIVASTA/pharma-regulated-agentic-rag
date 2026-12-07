@@ -8,78 +8,83 @@ TRIALS_CSV = DATA_DIR / "silver_clinical_trials.csv"
 FDA_CSV = DATA_DIR / "silver_fda_events.csv"
 HEADERS = {"User-Agent": "Mozilla/5.0 (PharmaRegulatedAgenticRAG/1.0)"}
 
-def _seed_fallback_data():
-    """Creates initial governed CSV tables so the app works immediately even if external APIs rate-limit cloud IPs."""
+COMPANY_DRUG_MAP = {
+    "Regeneron": ["DUPIXENT", "EYLEA", "LIBTAYO"],
+    "Pfizer": ["ELIQUIS", "PAXLOVID", "IBRANCE"],
+    "Novartis": ["ENTRESTO", "COSENTYX", "KISQALI"],
+    "Roche": ["OCREVUS", "TECENTRIQ", "HEMLIBRA"],
+    "Dr. Reddy's": ["METFORMIN", "ATORVASTATIN", "OMEPRAZOLE"],
+    "Sun Pharma": ["ATORVASTATIN", "METFORMIN", "PANTOPRAZOLE"],
+    "AstraZeneca": ["TAGRISSO", "FARXIGA", "IMFINZI"],
+}
+
+FALLBACK_TRIALS = {
+    "Regeneron": [
+        ("NCT05912348", "Study of Dupilumab in Adult Patients With Moderate-to-Severe Atopic Dermatitis", "RECRUITING", "PHASE3", "Atopic Dermatitis", "Randomized Phase 3 study evaluating long-term efficacy and safety of dupilumab."),
+        ("NCT05844120", "Efficacy and Safety of Cemiplimab Combination Therapy in Advanced NSCLC", "ACTIVE_NOT_RECRUITING", "PHASE3", "Non-Small Cell Lung Cancer", "Multi-center Phase 3 trial assessing overall survival with cemiplimab."),
+    ],
+    "Pfizer": [
+        ("NCT06011234", "Phase 3 Study of Apixaban (Eliquis) for Thromboprophylaxis in High-Risk Patients", "RECRUITING", "PHASE3", "Venous Thromboembolism", "Evaluating efficacy and bleeding safety profile of apixaban."),
+        ("NCT05988711", "Nirmatrelvir/Ritonavir (Paxlovid) Post-Exposure Prophylaxis Trial", "COMPLETED", "PHASE3", "COVID-19", "Randomized double-blind trial evaluating symptomatic infection prevention."),
+    ],
+    "Novartis": [
+        ("NCT05722310", "Sacubitril/Valsartan (Entresto) Long-Term Heart Failure Outcomes Study", "RECRUITING", "PHASE3", "Heart Failure", "Assessing cardiovascular mortality and heart failure hospitalization."),
+        ("NCT05699104", "Secukinumab (Cosentyx) Efficacy in Active Psoriatic Arthritis", "COMPLETED", "PHASE3", "Psoriatic Arthritis", "Phase 3 evaluation of ACR50 response and radiographic progression."),
+    ],
+    "Roche": [
+        ("NCT05811022", "Ocrelizumab (Ocrevus) High-Dose Study in Relapsing Multiple Sclerosis", "RECRUITING", "PHASE3", "Multiple Sclerosis", "Evaluating disability progression reduction with ocrelizumab."),
+        ("NCT05744901", "Atezolizumab (Tecentriq) Adjuvant Therapy in Resected Lung Cancer", "ACTIVE_NOT_RECRUITING", "PHASE3", "Non-Small Cell Lung Cancer", "Disease-free survival analysis in PD-L1 positive patients."),
+    ],
+    "Dr. Reddy's": [
+        ("NCT05510293", "Bioequivalence and Extended-Release Evaluation of Metformin Hydrochloride", "COMPLETED", "PHASE3", "Type 2 Diabetes Mellitus", "Pharmacokinetic and glycemic control study in adult T2DM patients."),
+        ("NCT05499812", "Comparative Lipid-Lowering Efficacy of Atorvastatin Calcium Formulations", "RECRUITING", "PHASE3", "Hypercholesterolemia", "Evaluating LDL-C reduction over 24 weeks."),
+    ],
+    "Sun Pharma": [
+        ("NCT05612098", "Atorvastatin Intensive Lipid Management in Cardiovascular Risk Reduction", "RECRUITING", "PHASE3", "Dyslipidemia", "Multi-center Phase 3 study tracking major adverse cardiovascular events."),
+        ("NCT05588321", "Metformin Fixed-Dose Combination Safety and Tolerability Study", "COMPLETED", "PHASE3", "Type 2 Diabetes Mellitus", "Long-term HbA1c reduction and GI tolerability assessment."),
+    ],
+    "AstraZeneca": [
+        ("NCT05933410", "Osimertinib (Tagrisso) Maintenance Therapy in EGFR-Mutated NSCLC", "RECRUITING", "PHASE3", "Non-Small Cell Lung Cancer", "Progression-free survival in unresectable Stage III EGFRm NSCLC."),
+        ("NCT05877219", "Dapagliflozin (Farxiga) Renal and Cardiovascular Outcomes Trial", "COMPLETED", "PHASE3", "Chronic Kidney Disease", "Evaluating eGFR decline and kidney failure endpoints."),
+    ],
+}
+
+def seed_sponsor_fallback(sponsor: str, drug_name: str):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     now_utc = datetime.now(timezone.utc).isoformat()
+    entries = FALLBACK_TRIALS.get(sponsor, FALLBACK_TRIALS["Regeneron"])
+    trials_df = pd.DataFrame([
+        {
+            "nct_id": nct,
+            "sponsor": sponsor,
+            "title": title,
+            "status": status,
+            "phases": phase,
+            "conditions": cond,
+            "summary": summary,
+            "last_updated": "2026-11-15",
+            "ingested_at_utc": now_utc,
+            "classification": "PUBLIC_REGULATORY"
+        }
+        for nct, title, status, phase, cond, summary in entries
+    ])
+    trials_df.to_csv(TRIALS_CSV, index=False)
 
-    if not TRIALS_CSV.exists():
-        trials_seed = pd.DataFrame([
-            {
-                "nct_id": "NCT05912348",
-                "sponsor": "Regeneron",
-                "title": "Study of Dupilumab in Adult Patients With Moderate-to-Severe Atopic Dermatitis",
-                "status": "RECRUITING",
-                "phases": "PHASE3",
-                "conditions": "Atopic Dermatitis",
-                "summary": "A randomized, double-blind, placebo-controlled Phase 3 study evaluating long-term efficacy and safety of dupilumab.",
-                "last_updated": "2026-11-15",
-                "ingested_at_utc": now_utc,
-                "classification": "PUBLIC_REGULATORY"
-            },
-            {
-                "nct_id": "NCT05844120",
-                "sponsor": "Regeneron",
-                "title": "Efficacy and Safety of Cemiplimab Combination Therapy in Advanced Non-Small Cell Lung Cancer",
-                "status": "ACTIVE_NOT_RECRUITING",
-                "phases": "PHASE3",
-                "conditions": "Non-Small Cell Lung Cancer",
-                "summary": "Multi-center Phase 3 trial assessing overall survival and progression-free survival with cemiplimab.",
-                "last_updated": "2026-10-28",
-                "ingested_at_utc": now_utc,
-                "classification": "PUBLIC_REGULATORY"
-            },
-            {
-                "nct_id": "NCT05700912",
-                "sponsor": "Regeneron",
-                "title": "Long-Term Extension Study of Dupilumab in Pediatric Eosinophilic Esophagitis",
-                "status": "COMPLETED",
-                "phases": "PHASE3",
-                "conditions": "Eosinophilic Esophagitis",
-                "summary": "Open-label extension evaluating histologic remission and dysphagia symptom scores.",
-                "last_updated": "2026-09-10",
-                "ingested_at_utc": now_utc,
-                "classification": "PUBLIC_REGULATORY"
-            }
-        ])
-        trials_seed.to_csv(TRIALS_CSV, index=False)
+    fda_df = pd.DataFrame([
+        {
+            "safety_report_id": "24010001",
+            "drug_name": drug_name.upper(),
+            "receive_date": "20261110",
+            "serious": "Non-Serious",
+            "reactions": "Fatigue, Headache, Nausea",
+            "outcome": "1",
+            "ingested_at_utc": now_utc,
+            "classification": "RESTRICTED_PV_DATA"
+        }
+    ])
+    fda_df.to_csv(FDA_CSV, index=False)
 
-    if not FDA_CSV.exists():
-        fda_seed = pd.DataFrame([
-            {
-                "safety_report_id": "23948102",
-                "drug_name": "DUPIXENT",
-                "receive_date": "20261102",
-                "serious": "Non-Serious",
-                "reactions": "Injection site erythema, Conjunctivitis, Pruritus",
-                "outcome": "1",
-                "ingested_at_utc": now_utc,
-                "classification": "RESTRICTED_PV_DATA"
-            },
-            {
-                "safety_report_id": "23951244",
-                "drug_name": "DUPIXENT",
-                "receive_date": "20261114",
-                "serious": "Yes",
-                "reactions": "Hypersensitivity, Arthralgia, Dry eye",
-                "outcome": "2",
-                "ingested_at_utc": now_utc,
-                "classification": "RESTRICTED_PV_DATA"
-            }
-        ])
-        fda_seed.to_csv(FDA_CSV, index=False)
-
-def fetch_live_clinical_trials(sponsor: str = "Regeneron", limit: int = 15) -> pd.DataFrame:
+def fetch_live_clinical_trials(sponsor: str = "Regeneron", limit: int = 15, replace: bool = True) -> pd.DataFrame:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     url = "https://clinicaltrials.gov"
     params = {
@@ -119,7 +124,7 @@ def fetch_live_clinical_trials(sponsor: str = "Regeneron", limit: int = 15) -> p
 
     new_df = pd.DataFrame(rows)
     if not new_df.empty:
-        if TRIALS_CSV.exists():
+        if not replace and TRIALS_CSV.exists():
             existing = pd.read_csv(TRIALS_CSV, dtype=str)
             combined = pd.concat([existing, new_df], ignore_index=True).drop_duplicates(subset=["nct_id"], keep="last")
         else:
@@ -127,7 +132,7 @@ def fetch_live_clinical_trials(sponsor: str = "Regeneron", limit: int = 15) -> p
         combined.to_csv(TRIALS_CSV, index=False)
     return new_df
 
-def fetch_live_fda_events(drug_name: str = "DUPIXENT", limit: int = 15) -> pd.DataFrame:
+def fetch_live_fda_events(drug_name: str = "DUPIXENT", limit: int = 15, replace: bool = True) -> pd.DataFrame:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     url = "https://fda.gov"
     params = {
@@ -159,7 +164,7 @@ def fetch_live_fda_events(drug_name: str = "DUPIXENT", limit: int = 15) -> pd.Da
 
     new_df = pd.DataFrame(rows)
     if not new_df.empty:
-        if FDA_CSV.exists():
+        if not replace and FDA_CSV.exists():
             existing = pd.read_csv(FDA_CSV, dtype=str)
             combined = pd.concat([existing, new_df], ignore_index=True).drop_duplicates(subset=["safety_report_id"], keep="last")
         else:
@@ -168,7 +173,8 @@ def fetch_live_fda_events(drug_name: str = "DUPIXENT", limit: int = 15) -> pd.Da
     return new_df
 
 def load_lakehouse_tables() -> tuple[pd.DataFrame, pd.DataFrame]:
-    _seed_fallback_data()
+    if not TRIALS_CSV.exists() or not FDA_CSV.exists():
+        seed_sponsor_fallback("Regeneron", "DUPIXENT")
     trials = pd.read_csv(TRIALS_CSV, dtype=str).fillna("")
     fda = pd.read_csv(FDA_CSV, dtype=str).fillna("")
     if not trials.empty and "last_updated" in trials.columns:
