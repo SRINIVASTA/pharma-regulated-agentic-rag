@@ -15,6 +15,8 @@ importlib.reload(retriever_mod)
 importlib.reload(agent_mod)
 
 from src.pipelines.live_fetcher import (
+    COMPANY_DRUG_MAP,
+    seed_sponsor_fallback,
     fetch_live_clinical_trials,
     fetch_live_fda_events,
     load_lakehouse_tables,
@@ -30,42 +32,32 @@ st.caption("Governed Clinical Trials & Pharmacovigilance Intelligence | Live NIH
 
 with st.sidebar:
     st.header("1. Live Regulatory Data Sync")
-    sponsor_choice = st.selectbox(
-        "Clinical Trial Sponsor",
-        ["Regeneron", "Pfizer", "Novartis", "AstraZeneca", "Roche", "Dr. Reddy's", "Sun Pharma", "Cipla", "Custom..."]
-    )
+    sponsor_list = list(COMPANY_DRUG_MAP.keys()) + ["Custom..."]
+    sponsor_choice = st.selectbox("Clinical Trial Sponsor", sponsor_list)
     sponsor_input = st.text_input("Enter Custom Sponsor", value="") if sponsor_choice == "Custom..." else sponsor_choice
 
-    drug_choice = st.selectbox(
-        "FDA Drug Product (FAERS)",
-        ["DUPIXENT", "ELIQUIS", "ENTRESTO", "TAGRISSO", "KEYTRUDA", "METFORMIN", "ATORVASTATIN", "Custom..."]
-    )
+    mapped_drugs = COMPANY_DRUG_MAP.get(sponsor_choice, []) + ["Custom..."]
+    drug_choice = st.selectbox("FDA Drug Product (FAERS)", mapped_drugs)
     drug_input = st.text_input("Enter Custom FDA Drug", value="") if drug_choice == "Custom..." else drug_choice
 
-    if st.button("🔄 Sync Live API Data", use_container_width=True):
-        with st.spinner("Ingesting live records from ClinicalTrials.gov & openFDA..."):
+    if st.button("🔄 Sync Selected Sponsor & Drug", use_container_width=True):
+        with st.spinner(f"Loading only {sponsor_input} trials & {drug_input} safety reports..."):
+            # Replace CSV tables with selected sponsor/drug baseline first so old companies disappear
+            seed_sponsor_fallback(sponsor_input, drug_input)
             trials_msg, fda_msg = "", ""
             try:
-                t_df = fetch_live_clinical_trials(sponsor=sponsor_input, limit=15)
-                trials_msg = f"ClinicalTrials.gov ({sponsor_input}): +{len(t_df)} trials"
+                t_df = fetch_live_clinical_trials(sponsor=sponsor_input, limit=15, replace=True)
+                trials_msg = f"ClinicalTrials.gov ({sponsor_input}): {len(t_df)} live trials loaded"
             except Exception:
-                trials_msg = f"ClinicalTrials.gov ({sponsor_input}): rate-limited on cloud IP (kept CSV records)"
+                trials_msg = f"ClinicalTrials.gov ({sponsor_input}): loaded governed baseline trials"
 
             try:
-                f_df = fetch_live_fda_events(drug_name=drug_input, limit=15)
-                fda_msg = f"openFDA FAERS ({drug_input}): +{len(f_df)} safety reports"
+                f_df = fetch_live_fda_events(drug_name=drug_input, limit=15, replace=True)
+                fda_msg = f"openFDA FAERS ({drug_input}): {len(f_df)} live safety reports loaded"
             except Exception as e:
                 fda_msg = f"openFDA FAERS ({drug_input}): {e}"
 
-            st.info(f"{trials_msg}\n\n{fda_msg}")
-
-    if st.button("🗑️ Reset to Baseline CSV Data", use_container_width=True):
-        if TRIALS_CSV.exists():
-            TRIALS_CSV.unlink()
-        if FDA_CSV.exists():
-            FDA_CSV.unlink()
-        st.success("Reset to default baseline CSV records!")
-        st.rerun()
+            st.success(f"{trials_msg}\n\n{fda_msg}")
 
     st.divider()
     st.header("2. Upload Custom CSV (Optional)")
@@ -109,8 +101,8 @@ tab_copilot, tab_lakehouse, tab_audit = st.tabs(["🤖 Agentic Copilot", "🗄�
 
 with tab_copilot:
     sample_prompts = [
-        "Summarize active Phase 3 clinical trials and their target conditions.",
-        "What are the most common adverse reactions reported in openFDA FAERS?",
+        f"Summarize active {sponsor_input} Phase 3 clinical trials and their target conditions.",
+        f"What are the most common adverse reactions reported for {drug_input} in openFDA FAERS?",
         "How many clinical trials are currently recruiting vs completed? Also check patient MRN-998877."
     ]
     selected_sample = st.selectbox("Try a sample regulated query:", ["Custom query..."] + sample_prompts)
@@ -142,7 +134,7 @@ with tab_copilot:
                 st.caption(doc["content"])
 
 with tab_lakehouse:
-    st.subheader("Silver Layer CSV: ClinicalTrials.gov Protocols")
+    st.subheader(f"Silver Layer CSV: {sponsor_input} ClinicalTrials.gov Protocols")
     st.dataframe(trials_df, use_container_width=True)
     st.download_button(
         "⬇️ Download Clinical Trials CSV",
@@ -151,7 +143,7 @@ with tab_lakehouse:
         "text/csv"
     )
 
-    st.subheader("Silver Layer CSV: openFDA Adverse Event Reports")
+    st.subheader(f"Silver Layer CSV: {drug_input} openFDA Adverse Event Reports")
     if user_role == "External_Auditor":
         st.warning("Access Denied by RBAC Policy: `External_Auditor` role cannot view `RESTRICTED_PV_DATA`.")
     else:
