@@ -1,4 +1,5 @@
 import sys
+import json
 from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
@@ -108,8 +109,15 @@ with tab_audit:
     st.subheader("Immutable AI Governance & Lineage Log")
     audit_file = Path("data/governance_audit.jsonl")
     if audit_file.exists():
-        logs = [pd.read_json(line, typ="series") for line in audit_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+        logs = [json.loads(line) for line in audit_file.read_text(encoding="utf-8").splitlines() if line.strip()]
         if logs:
-            st.dataframe(pd.DataFrame(logs).iloc[::-1], use_container_width=True)
+            audit_df = pd.DataFrame(logs).iloc[::-1]
+            st.dataframe(audit_df, use_container_width=True)
+            st.download_button(
+                "⬇️ Download Audit Log CSV",
+                audit_df.to_csv(index=False).encode("utf-8"),
+                "governance_audit_log.csv",
+                "text/csv"
+            )
     else:
         st.info("No queries executed yet. Run a query in the Copilot tab to generate an immutable audit record.")
