@@ -1,10 +1,19 @@
 import sys
 import json
+import importlib
 from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 import streamlit as st
 import pandas as pd
+import src.pipelines.live_fetcher as live_fetcher
+import src.rag.retriever as retriever_mod
+import src.agents.copilot_agent as agent_mod
+
+importlib.reload(live_fetcher)
+importlib.reload(retriever_mod)
+importlib.reload(agent_mod)
+
 from src.pipelines.live_fetcher import fetch_live_clinical_trials, fetch_live_fda_events, load_lakehouse_tables
 from src.agents.copilot_agent import run_copilot_workflow
 
