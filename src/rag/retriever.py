@@ -49,6 +49,8 @@ class GovernedHybridRetriever:
         ranked_indices = scores.argsort()[::-1][:top_k]
         results = []
         for idx in ranked_indices:
+            if scores[idx] <= 0.0 and results:
+                continue
             item = self.docs[idx].copy()
             item["relevance_score"] = round(float(scores[idx]), 3)
             results.append(item)
