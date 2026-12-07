@@ -30,23 +30,32 @@ st.caption("Governed Clinical Trials & Pharmacovigilance Intelligence | Live NIH
 
 with st.sidebar:
     st.header("1. Live Regulatory Data Sync")
-    sponsor_input = st.text_input("Clinical Trial Sponsor", value="Regeneron", help="e.g., Pfizer, Novartis, AstraZeneca, Sun Pharma")
-    drug_input = st.text_input("FDA Drug Product (FAERS)", value="DUPIXENT", help="e.g., ELIQUIS, ENTRESTO, TAGRISSO, METFORMIN")
+    sponsor_choice = st.selectbox(
+        "Clinical Trial Sponsor",
+        ["Regeneron", "Pfizer", "Novartis", "AstraZeneca", "Roche", "Dr. Reddy's", "Sun Pharma", "Cipla", "Custom..."]
+    )
+    sponsor_input = st.text_input("Enter Custom Sponsor", value="") if sponsor_choice == "Custom..." else sponsor_choice
+
+    drug_choice = st.selectbox(
+        "FDA Drug Product (FAERS)",
+        ["DUPIXENT", "ELIQUIS", "ENTRESTO", "TAGRISSO", "KEYTRUDA", "METFORMIN", "ATORVASTATIN", "Custom..."]
+    )
+    drug_input = st.text_input("Enter Custom FDA Drug", value="") if drug_choice == "Custom..." else drug_choice
 
     if st.button("🔄 Sync Live API Data", use_container_width=True):
         with st.spinner("Ingesting live records from ClinicalTrials.gov & openFDA..."):
             trials_msg, fda_msg = "", ""
             try:
                 t_df = fetch_live_clinical_trials(sponsor=sponsor_input, limit=15)
-                trials_msg = f"ClinicalTrials.gov: +{len(t_df)} trials"
+                trials_msg = f"ClinicalTrials.gov ({sponsor_input}): +{len(t_df)} trials"
             except Exception:
-                trials_msg = "ClinicalTrials.gov: rate-limited on cloud IP (kept CSV records)"
+                trials_msg = f"ClinicalTrials.gov ({sponsor_input}): rate-limited on cloud IP (kept CSV records)"
 
             try:
                 f_df = fetch_live_fda_events(drug_name=drug_input, limit=15)
-                fda_msg = f"openFDA FAERS: +{len(f_df)} safety reports"
+                fda_msg = f"openFDA FAERS ({drug_input}): +{len(f_df)} safety reports"
             except Exception as e:
-                fda_msg = f"openFDA FAERS: {e}"
+                fda_msg = f"openFDA FAERS ({drug_input}): {e}"
 
             st.info(f"{trials_msg}\n\n{fda_msg}")
 
@@ -100,8 +109,8 @@ tab_copilot, tab_lakehouse, tab_audit = st.tabs(["🤖 Agentic Copilot", "🗄�
 
 with tab_copilot:
     sample_prompts = [
-        "Summarize active Regeneron Phase 3 clinical trials and their target conditions.",
-        "What are the most common adverse reactions reported for Dupixent in openFDA?",
+        "Summarize active Phase 3 clinical trials and their target conditions.",
+        "What are the most common adverse reactions reported in openFDA FAERS?",
         "How many clinical trials are currently recruiting vs completed? Also check patient MRN-998877."
     ]
     selected_sample = st.selectbox("Try a sample regulated query:", ["Custom query..."] + sample_prompts)
