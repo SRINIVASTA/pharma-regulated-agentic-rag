@@ -1,45 +1,55 @@
-import re
-import json
-from datetime import datetime, timezone
-from pathlib import Path
+import pandas as pd
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
 
-AUDIT_LOG_PATH = Path("data/governance_audit.jsonl")
+class GovernedHybridRetriever:
+    def __init__(self, trials_df: pd.DataFrame, fda_df: pd.DataFrame, allow_restricted: bool = True):
+        self.docs = []
+        for _, row in trials_df.iterrows():
+            self.docs.append({
+                "doc_id": row["nct_id"],
+                "source_type": "ClinicalTrials.gov",
+                "classification": row.get("classification", "PUBLIC_REGULATORY"),
+                "title": row["title"],
+                "content": (
+                    f"[{row['nct_id']}] Title: {row['title']} | Status: {row['status']} | "
+                    f"Phase: {row['phases']} | Conditions: {row['conditions']} | "
+                    f"Summary: {str(row['summary'])[:600]}"
+                ),
+            })
 
-PII_PATTERNS = {
-    "EMAIL": r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b",
-    "PHONE": r"\b(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b",
-    "SSN_OR_ID": r"\b\d{3}-\d{2}-\d{4}\b",
-    "PATIENT_MRN": r"\bMRN[-:\s]?\d{5,10}\b",
-}
+        if allow_restricted:
+            for _, row in fda_df.iterrows():
+                self.docs.append({
+                    "doc_id": f"FAERS-{row['safety_report_id']}",
+                    "source_type": "openFDA FAERS",
+                    "classification": row.get("classification", "RESTRICTED_PV_DATA"),
+                    "title": f"FDA Safety Report {row['safety_report_id']} ({row['drug_name']})",
+                    "content": (
+                        f"[FAERS-{row['safety_report_id']}] Drug: {row['drug_name']} | "
+                        f"Date: {row['receive_date']} | Serious: {row['serious']} | "
+                        f"Reported Reactions: {row['reactions']}"
+                    ),
+                })
 
-def redact_pii_phi(text: str) -> tuple[str, list[str]]:
-    redacted_text = text
-    detected = []
-    for label, pattern in PII_PATTERNS.items():
-        if re.search(pattern, redacted_text, flags=re.IGNORECASE):
-            detected.append(label)
-            redacted_text = re.sub(pattern, f"[REDACTED_{label}]", redacted_text, flags=re.IGNORECASE)
-    return redacted_text, detected
+    def retrieve(self, query: str, top_k: int = 4) -> list[dict]:
+        if not self.docs:
+            return []
+        corpus = [d["content"] for d in self.docs]
+        vectorizer = TfidfVectorizer(stop_words="english")
+        tfidf_matrix = vectorizer.fit_transform(corpus)
+        query_vec = vectorizer.transform([query])
+        scores = cosine_similarity(query_vec, tfidf_matrix).flatten()
 
-def check_rbac_access(role: str, classification: str) -> bool:
-    permissions = {
-        "Clinical_Scientist": ["PUBLIC_REGULATORY", "RESTRICTED_PV_DATA"],
-        "Safety_Officer": ["PUBLIC_REGULATORY", "RESTRICTED_PV_DATA"],
-        "External_Auditor": ["PUBLIC_REGULATORY"],
-    }
-    return classification in permissions.get(role, ["PUBLIC_REGULATORY"])
+        q_upper = query.upper()
+        for idx, doc in enumerate(self.docs):
+            if doc["doc_id"].upper() in q_upper:
+                scores[idx] += 1.0
 
-def write_audit_log(user_role: str, query: str, route: str, citations: list[str], faithfulness_score: float, pii_flags: list[str]):
-    AUDIT_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    record = {
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-        "user_role": user_role,
-        "sanitized_query": query,
-        "agent_route": route,
-        "citations": citations,
-        "grounding_faithfulness": round(faithfulness_score, 3),
-        "pii_redacted": pii_flags,
-    }
-    with open(AUDIT_LOG_PATH, "a", encoding="utf-8") as f:
-        f.write(json.dumps(record) + "\n")
-    return record
+        ranked_indices = scores.argsort()[::-1][:top_k]
+        results = []
+        for idx in ranked_indices:
+            item = self.docs[idx].copy()
+            item["relevance_score"] = round(float(scores[idx]), 3)
+            results.append(item)
+        return results
