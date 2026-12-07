@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 DB_PATH = Path("data/governed_lakehouse.duckdb")
+HEADERS = {"User-Agent": "PharmaRegulatedAgenticRAG/1.0"}
 
 def init_lakehouse():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -44,7 +45,7 @@ def fetch_live_clinical_trials(sponsor: str = "Regeneron", limit: int = 15) -> p
         "pageSize": limit,
         "sort": "LastUpdatePostDate:desc"
     }
-    resp = requests.get(url, params=params, timeout=20)
+    resp = requests.get(url, params=params, headers=HEADERS, timeout=20)
     resp.raise_for_status()
     studies = resp.json().get("studies", [])
 
@@ -86,7 +87,7 @@ def fetch_live_fda_events(drug_name: str = "DUPIXENT", limit: int = 15) -> pd.Da
         "search": f'patient.drug.medicinalproduct:"{drug_name}"',
         "limit": limit
     }
-    resp = requests.get(url, params=params, timeout=20)
+    resp = requests.get(url, params=params, headers=HEADERS, timeout=20)
     resp.raise_for_status()
     results = resp.json().get("results", [])
 
