@@ -1,0 +1,109 @@
+import sys
+from pathlib import Path
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+
+import streamlit as st
+import pandas as pd
+from src.pipelines.live_fetcher import fetch_live_clinical_trials, fetch_live_fda_events, load_lakehouse_tables
+from src.agents.copilot_agent import run_copilot_workflow
+
+st.set_page_config(page_title="Pharma Regulated Agentic RAG", page_icon="🧬", layout="wide")
+
+st.title("🧬 Pharma Regulated Agentic AI & RAG Copilot")
+st.caption("Governed Clinical Trials & Pharmacovigilance Intelligence | Live NIH ClinicalTrials.gov v2 + openFDA Lakehouse")
+
+with st.sidebar:
+    st.header("1. Live Regulatory Data Sync")
+    sponsor_input = st.text_input("Clinical Trial Sponsor", value="Regeneron")
+    drug_input = st.text_input("FDA Drug Product (FAERS)", value="DUPIXENT")
+
+    if st.button("🔄 Sync Live API Data", use_container_width=True):
+        with st.spinner("Ingesting live records from ClinicalTrials.gov & openFDA..."):
+            try:
+                t_df = fetch_live_clinical_trials(sponsor=sponsor_input, limit=15)
+                f_df = fetch_live_fda_events(drug_name=drug_input, limit=15)
+                st.success(f"Synced {len(t_df)} trials & {len(f_df)} FDA safety reports!")
+            except Exception as e:
+                st.error(f"API Sync Error: {e}")
+
+    st.divider()
+    st.header("2. Access Governance (RBAC)")
+    user_role = st.selectbox(
+        "Active User Role",
+        ["Clinical_Scientist", "Safety_Officer", "External_Auditor"],
+        help="External_Auditor is blocked from viewing Restricted Pharmacovigilance (FAERS) records."
+    )
+
+    st.divider()
+    st.header("3. LLM Engine (Optional)")
+    api_key = st.text_input("OpenAI API Key (Optional)", type="password", placeholder="Leave blank for local grounded mode")
+
+trials_df, fda_df = load_lakehouse_tables()
+if trials_df.empty:
+    with st.spinner("Initializing lakehouse with live Regeneron & openFDA data..."):
+        try:
+            trials_df = fetch_live_clinical_trials(sponsor="Regeneron", limit=12)
+            fda_df = fetch_live_fda_events(drug_name="DUPIXENT", limit=12)
+        except Exception:
+            pass
+
+col1, col2, col3, col4 = st.columns(4)
+col1.metric("Governed Clinical Trials", len(trials_df))
+col2.metric("FDA Safety Reports (FAERS)", len(fda_df) if user_role != "External_Auditor" else "Masked (RBAC)")
+col3.metric("Active RBAC Role", user_role)
+col4.metric("PII/PHI Guardrails", "Active (Auto-Redact)")
+
+tab_copilot, tab_lakehouse, tab_audit = st.tabs(["🤖 Agentic Copilot", "🗄️ Governed Lakehouse Data", "🛡️ Compliance Audit Trail"])
+
+with tab_copilot:
+    sample_prompts = [
+        "Summarize active Regeneron Phase 3 clinical trials and their target conditions.",
+        "What are the most common adverse reactions reported for Dupixent in openFDA?",
+        "How many clinical trials are currently recruiting vs completed? Also check patient MRN-998877."
+    ]
+    selected_sample = st.selectbox("Try a sample regulated query:", ["Custom query..."] + sample_prompts)
+    default_q = "" if selected_sample == "Custom query..." else selected_sample
+    user_query = st.text_area("Ask the Governed AI Copilot:", value=default_q, height=90, placeholder="Ask about clinical trial protocols, trial counts, or FDA adverse events...")
+
+    if st.button("🚀 Run Governed Agent Workflow", type="primary") and user_query.strip():
+        result = run_copilot_workflow(
+            user_query=user_query,
+            user_role=user_role,
+            trials_df=trials_df,
+            fda_df=fda_df,
+            api_key=api_key.strip() or None
+        )
+
+        g1, g2, g3 = st.columns(3)
+        g1.info(f"**Agent Route:** `{result['route']}`")
+        g2.success(f"**Grounding Faithfulness:** `{result['eval_metrics']['faithfulness']}` (Gate: {'PASS' if result['eval_metrics']['passed_gate'] else 'WARN'})")
+        if result["pii_flags"]:
+            g3.warning(f"**PII/PHI Redacted:** `{', '.join(result['pii_flags'])}`")
+        else:
+            g3.info("**PII/PHI Check:** Clean (0 leaks)")
+
+        st.markdown(result["answer"])
+
+        with st.expander("🔍 View Retrieved Grounding Evidence & Citations"):
+            for doc in result["retrieved_docs"]:
+                st.markdown(f"**{doc['doc_id']}** | *{doc['source_type']}* | Relevance: `{doc['relevance_score']}`")
+                st.caption(doc["content"])
+
+with tab_lakehouse:
+    st.subheader("Silver Layer: Live ClinicalTrials.gov Protocols")
+    st.dataframe(trials_df, use_container_width=True)
+    st.subheader("Silver Layer: Live openFDA Adverse Event Reports")
+    if user_role == "External_Auditor":
+        st.warning("Access Denied by RBAC Policy: `External_Auditor` role cannot view `RESTRICTED_PV_DATA`.")
+    else:
+        st.dataframe(fda_df, use_container_width=True)
+
+with tab_audit:
+    st.subheader("Immutable AI Governance & Lineage Log")
+    audit_file = Path("data/governance_audit.jsonl")
+    if audit_file.exists():
+        logs = [pd.read_json(line, typ="series") for line in audit_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+        if logs:
+            st.dataframe(pd.DataFrame(logs).iloc[::-1], use_container_width=True)
+    else:
+        st.info("No queries executed yet. Run a query in the Copilot tab to generate an immutable audit record.")
