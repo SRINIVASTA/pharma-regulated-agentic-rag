@@ -6,7 +6,10 @@ from pathlib import Path
 DATA_DIR = Path("data")
 TRIALS_CSV = DATA_DIR / "silver_clinical_trials.csv"
 FDA_CSV = DATA_DIR / "silver_fda_events.csv"
-HEADERS = {"User-Agent": "Mozilla/5.0 (PharmaRegulatedAgenticRAG/1.0)"}
+HEADERS = {
+    "User-Agent": "PharmaRegulatedAgenticRAG/1.0 (contact: tasrinivass@gmail.com)",
+    "Accept": "application/json",
+}
 
 COMPANY_DRUG_MAP = {
     "Regeneron": ["DUPIXENT", "EYLEA", "LIBTAYO"],
@@ -156,8 +159,8 @@ def fetch_live_fda_events(drug_name: str = "DUPIXENT", limit: int = 15, replace:
             "drug_name": drug_name.upper(),
             "receive_date": str(r.get("receivedate", "")),
             "serious": "Yes" if str(r.get("serious")) == "1" else "Non-Serious",
-            "reactions": ", ".join(filter(None, reactions)),
-            "outcome": ", ".join(filter(None, outcomes)),
+            "reactions": ", ".join([rx for rx in reactions if rx]),
+            "outcome": ", ".join([oc for oc in outcomes if oc]),
             "ingested_at_utc": now_utc,
             "classification": "RESTRICTED_PV_DATA"
         })
@@ -171,14 +174,3 @@ def fetch_live_fda_events(drug_name: str = "DUPIXENT", limit: int = 15, replace:
             combined = new_df
         combined.to_csv(FDA_CSV, index=False)
     return new_df
-
-def load_lakehouse_tables() -> tuple[pd.DataFrame, pd.DataFrame]:
-    if not TRIALS_CSV.exists() or not FDA_CSV.exists():
-        seed_sponsor_fallback("Regeneron", "DUPIXENT")
-    trials = pd.read_csv(TRIALS_CSV, dtype=str).fillna("")
-    fda = pd.read_csv(FDA_CSV, dtype=str).fillna("")
-    if not trials.empty and "last_updated" in trials.columns:
-        trials = trials.sort_values("last_updated", ascending=False)
-    if not fda.empty and "receive_date" in fda.columns:
-        fda = fda.sort_values("receive_date", ascending=False)
-    return trials, fda
