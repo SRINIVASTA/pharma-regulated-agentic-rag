@@ -27,8 +27,11 @@ from src.governance.guardrails import (
 )
 from src.governance.pharma_pdf_builder import build_pharma_brief_pdf
 from src.governance.email_service import EnterpriseEmailService
+from src.ui_theme import inject_app_css, render_brand_footer
+
 
 st.set_page_config(page_title="Pharma Regulated Agentic RAG", page_icon="🧬", layout="wide")
+inject_app_css()
 
 st.title("🧬 Pharma Regulated Agentic AI & RAG Copilot")
 st.caption("Governed Clinical Trials & Pharmacovigilance Intelligence | Live NIH ClinicalTrials.gov v2 + openFDA CSV Lakehouse")
@@ -422,3 +425,5 @@ with tab_audit:
             )
     else:
         st.info("No queries executed yet. Run a query in the Copilot tab to generate a SHA-256 chained audit record.")
+
+render_brand_footer()
