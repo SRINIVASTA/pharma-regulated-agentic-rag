@@ -10,11 +10,13 @@ import src.pipelines.live_fetcher as live_fetcher
 import src.rag.retriever as retriever_mod
 import src.agents.copilot_agent as agent_mod
 import src.evals.evaluator as eval_mod
+import src.governance.guardrails as guardrails_mod
 
 importlib.reload(live_fetcher)
 importlib.reload(retriever_mod)
 importlib.reload(agent_mod)
 importlib.reload(eval_mod)
+importlib.reload(guardrails_mod)
 
 from src.pipelines.live_fetcher import (
     COMPANY_DRUG_MAP,
@@ -27,6 +29,7 @@ from src.pipelines.live_fetcher import (
     FDA_CSV,
 )
 from src.agents.copilot_agent import run_copilot_workflow
+from src.governance.guardrails import verify_audit_chain
 
 st.set_page_config(page_title="Pharma Regulated Agentic RAG", page_icon="🧬", layout="wide")
 
@@ -40,7 +43,7 @@ with st.sidebar:
     st.header("1. Live Regulatory Data Sync")
 
     if st.button("🌐 Discover Live FDA Sponsors & Drugs", use_container_width=True):
-        with st.spinner("Querying openFDA Drugs@FDA catalog..."):
+        with st.spinner("Querying openFDA & ClinicalTrials.gov catalog..."):
             try:
                 live_map = fetch_live_fda_catalog(limit=30)
                 st.session_state["drug_catalog"] = live_map
@@ -134,7 +137,6 @@ with st.sidebar:
         )
         if not api_key.strip():
             st.warning("Enter a Groq API key above (or add GROQ_API_KEY in Secrets). Falling back to Local Mode until provided.")
-
 trials_df, fda_df = load_lakehouse_tables()
 
 use_groq = (engine_mode == "Groq Cloud LLM (API Key)") and bool(api_key.strip())
@@ -224,7 +226,17 @@ with tab_lakehouse:
         )
 
 with tab_audit:
-    st.subheader("Immutable AI Governance & Lineage Log")
+    st.subheader("Immutable SHA-256 Hash-Chained Compliance Audit Trail")
+    st.caption("21 CFR Part 11 / GxP Tamper-Evident Lineage Ledger (`prev_hash` → `record_hash`)")
+
+    chain_status = verify_audit_chain()
+    if chain_status["valid"]:
+        st.success(f"🔐 {chain_status['message']}")
+        if chain_status.get("head_hash"):
+            st.code(f"Latest Chain Head SHA-256: {chain_status['head_hash']}", language="text")
+    else:
+        st.error(f"🚨 SECURITY ALERT: {chain_status['message']}")
+
     audit_file = Path("data/governance_audit.jsonl")
     if audit_file.exists():
         logs = [json.loads(line) for line in audit_file.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -232,10 +244,10 @@ with tab_audit:
             audit_df = pd.DataFrame(logs).iloc[::-1]
             st.dataframe(audit_df, use_container_width=True)
             st.download_button(
-                "⬇️ Download Audit Log CSV",
+                "⬇️ Download Hash-Chained Audit Log CSV",
                 audit_df.to_csv(index=False).encode("utf-8"),
                 "governance_audit_log.csv",
-                "text/csv"
+                "text/csv",
             )
     else:
-        st.info("No queries executed yet. Run a query in the Copilot tab to generate an immutable audit record.")
+        st.info("No queries executed yet. Run a query in the Copilot tab to generate a SHA-256 chained audit record.")
