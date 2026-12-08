@@ -99,7 +99,8 @@ with st.sidebar:
         default_groq = ""
 
     api_key = ""
-    model_choice = "llama-3.3-70b-versatile"
+        api_key = ""
+    model_choice = "openai/gpt-oss-120b"
     if engine_mode == "Groq Cloud LLM (API Key)":
         api_key = st.text_input(
             "Groq API Key",
@@ -113,7 +114,6 @@ with st.sidebar:
                 "openai/gpt-oss-120b",
                 "openai/gpt-oss-20b",
                 "qwen/qwen3.8-27b",
-                "llama-3.3-70b-versatile",
             ]
         )
         if not api_key.strip():
