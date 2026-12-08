@@ -1,28 +1,12 @@
 import sys
 import json
-import importlib
+import tempfile
 from collections import Counter
 from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 import streamlit as st
 import pandas as pd
-import src.pipelines.live_fetcher as live_fetcher
-import src.rag.retriever as retriever_mod
-import src.agents.copilot_agent as agent_mod
-import src.evals.evaluator as eval_mod
-import src.governance.guardrails as guardrails_mod
-import tempfile
-from src.governance.pharma_pdf_builder import build_pharma_brief_pdf
-from src.governance.email_service import EnterpriseEmailService
-from src.governance.guardrails import write_audit_log
-
-
-importlib.reload(live_fetcher)
-importlib.reload(retriever_mod)
-importlib.reload(agent_mod)
-importlib.reload(eval_mod)
-importlib.reload(guardrails_mod)
 
 from src.pipelines.live_fetcher import (
     COMPANY_DRUG_MAP,
@@ -39,7 +23,10 @@ from src.governance.guardrails import (
     verify_audit_chain,
     sanitize_dataframe_phi,
     record_electronic_signoff,
+    write_audit_log,
 )
+from src.governance.pharma_pdf_builder import build_pharma_brief_pdf
+from src.governance.email_service import EnterpriseEmailService
 
 st.set_page_config(page_title="Pharma Regulated Agentic RAG", page_icon="🧬", layout="wide")
 
