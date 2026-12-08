@@ -42,7 +42,6 @@ with st.sidebar:
 
     if st.button("🔄 Sync Selected Sponsor & Drug", use_container_width=True):
         with st.spinner(f"Loading only {sponsor_input} trials & {drug_input} safety reports..."):
-            # Replace CSV tables with selected sponsor/drug baseline first so old companies disappear
             seed_sponsor_fallback(sponsor_input, drug_input)
             trials_msg, fda_msg = "", ""
             try:
@@ -86,16 +85,44 @@ with st.sidebar:
     )
 
     st.divider()
-    st.header("4. LLM Engine (Optional)")
-    api_key = st.text_input("OpenAI API Key (Optional)", type="password", placeholder="Leave blank for local grounded mode")
+    st.header("4. Synthesis Engine Mode")
+    engine_mode = st.radio(
+        "Select Execution Mode:",
+        ["Local Grounded Mode (No API Key)", "Groq Cloud LLM (API Key)"],
+        index=0,
+        help="Switch between zero-API local extractive grounding and Groq cloud LLM synthesis."
+    )
+
+    try:
+        default_groq = st.secrets.get("GROQ_API_KEY", "")
+    except Exception:
+        default_groq = ""
+
+    api_key = ""
+    model_choice = "llama-3.3-70b-versatile"
+    if engine_mode == "Groq Cloud LLM (API Key)":
+        api_key = st.text_input(
+            "Groq API Key",
+            value=default_groq,
+            type="password",
+            placeholder="gsk_..."
+        )
+        model_choice = st.selectbox(
+            "Groq Model",
+            ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+        )
+        if not api_key.strip():
+            st.warning("Enter a Groq API key above (or add GROQ_API_KEY in Secrets). Falling back to Local Mode until provided.")
 
 trials_df, fda_df = load_lakehouse_tables()
+
+use_groq = (engine_mode == "Groq Cloud LLM (API Key)") and bool(api_key.strip())
 
 col1, col2, col3, col4 = st.columns(4)
 col1.metric("Governed Clinical Trials", len(trials_df))
 col2.metric("FDA Safety Reports (FAERS)", len(fda_df) if user_role != "External_Auditor" else "Masked (RBAC)")
 col3.metric("Active RBAC Role", user_role)
-col4.metric("PII/PHI Guardrails", "Active (Auto-Redact)")
+col4.metric("Synthesis Mode", f"Groq ({model_choice})" if use_groq else "Local Grounded Mode")
 
 tab_copilot, tab_lakehouse, tab_audit = st.tabs(["🤖 Agentic Copilot", "🗄️ Governed CSV Tables", "🛡️ Compliance Audit Trail"])
 
@@ -115,7 +142,8 @@ with tab_copilot:
             user_role=user_role,
             trials_df=trials_df,
             fda_df=fda_df,
-            api_key=api_key.strip() or None
+            api_key=api_key.strip() if use_groq else None,
+            model_name=model_choice
         )
 
         g1, g2, g3 = st.columns(3)
