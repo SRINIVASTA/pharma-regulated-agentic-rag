@@ -12,8 +12,8 @@ class GovernedHybridRetriever:
                 "classification": row.get("classification", "PUBLIC_REGULATORY"),
                 "title": row["title"],
                 "content": (
-                    f"[{row['nct_id']}] Title: {row['title']} | Status: {row['status']} | "
-                    f"Phase: {row['phases']} | Conditions: {row['conditions']} | "
+                    f"[{row['nct_id']}] Sponsor: {row.get('sponsor', 'N/A')} | Title: {row['title']} | "
+                    f"Status: {row['status']} | Phase: {row['phases']} | Conditions: {row['conditions']} | "
                     f"Summary: {str(row['summary'])[:600]}"
                 ),
             })
