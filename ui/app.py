@@ -58,11 +58,11 @@ with st.sidebar:
                 st.warning(f"Using governed baseline catalog ({e})")
 
     active_catalog = st.session_state["drug_catalog"]
-    sponsor_list = list(active_catalog.keys()) + ["Custom..."]
+    sponsor_list = sorted(active_catalog.keys(), key=str.lower) + ["Custom..."]
     sponsor_choice = st.selectbox("Clinical Trial Sponsor", sponsor_list)
     sponsor_input = st.text_input("Enter Custom Sponsor", value="") if sponsor_choice == "Custom..." else sponsor_choice
 
-    mapped_drugs = active_catalog.get(sponsor_choice, []) + ["Custom..."]
+    mapped_drugs = sorted(active_catalog.get(sponsor_choice, []), key=str.lower) + ["Custom..."]
     drug_choice = st.selectbox("FDA Drug Product (FAERS)", mapped_drugs)
     drug_input = st.text_input("Enter Custom FDA Drug", value="") if drug_choice == "Custom..." else drug_choice
 
