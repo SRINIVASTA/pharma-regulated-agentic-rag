@@ -14,7 +14,7 @@ PII_PATTERNS = {
     "SSN_OR_ID": r"\b\d{3}-\d{2}-\d{4}\b",
     "PATIENT_MRN": r"\b(?:MRN|SUBJ|SUBJECT|PT)[-:#\s]?\d{4,10}\b",
     "DATE_OF_BIRTH": r"\b(?:DOB|Birth\s*Date)[:\s]*\d{1,4}[-/]\d{1,2}[-/]\d{1,4}\b",
-    "PATIENT_NAME": r"(?<=\b(?:Patient|Subject|Pt)\.?\s)[A-Z][a-z]+(?:\s[A-Z][a-z]+){1,2}\b",
+    "PATIENT_NAME": r"\b((?:Patient|Subject|Pt)\.?\s+)[A-Z][a-z]+(?:\s[A-Z][a-z]+){1,2}\b",
     "NATIONAL_HEALTH_ID": r"\b\d{4}[-\s]\d{4}[-\s]\d{4}\b",
 }
 
@@ -25,13 +25,12 @@ def redact_pii_phi(text: str) -> tuple[str, list[str]]:
     redacted_text = str(text)
     detected = []
     for label, pattern in PII_PATTERNS.items():
-        # Keep PATIENT_NAME case-sensitive so it doesn't redact normal capitalized words
         flags = 0 if label == "PATIENT_NAME" else re.IGNORECASE
         if re.search(pattern, redacted_text, flags=flags):
             detected.append(label)
-            redacted_text = re.sub(pattern, f"[REDACTED_{label}]", redacted_text, flags=flags)
+            replacement = rf"\1[REDACTED_{label}]" if label == "PATIENT_NAME" else f"[REDACTED_{label}]"
+            redacted_text = re.sub(pattern, replacement, redacted_text, flags=flags)
     return redacted_text, detected
-
 
 def sanitize_dataframe_phi(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
     """Scans and redacts PII/PHI across all text columns of uploaded custom CSVs."""
