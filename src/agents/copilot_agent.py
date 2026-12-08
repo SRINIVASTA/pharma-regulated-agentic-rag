@@ -1,4 +1,3 @@
-import os
 import pandas as pd
 from openai import OpenAI
 from src.governance.guardrails import redact_pii_phi, check_rbac_access, write_audit_log
@@ -37,10 +36,9 @@ def run_copilot_workflow(
     retriever = GovernedHybridRetriever(trials_df, effective_fda_df, allow_restricted=allow_pv)
     retrieved_docs = retriever.retrieve(sanitized_query, top_k=4)
 
-    effective_key = api_key or os.getenv("GROQ_API_KEY")
-    if effective_key and retrieved_docs:
+    if api_key and retrieved_docs:
         client = OpenAI(
-            api_key=effective_key,
+            api_key=api_key,
             base_url="https://groq.com"
         )
         evidence_block = "\n\n".join(d["content"] for d in retrieved_docs)
