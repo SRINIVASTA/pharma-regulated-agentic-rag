@@ -174,3 +174,10 @@ def fetch_live_fda_events(drug_name: str = "DUPIXENT", limit: int = 15, replace:
             combined = new_df
         combined.to_csv(FDA_CSV, index=False)
     return new_df
+
+def load_lakehouse_tables() -> tuple[pd.DataFrame, pd.DataFrame]:
+    if not TRIALS_CSV.exists() or not FDA_CSV.exists():
+        seed_sponsor_fallback("Regeneron", "DUPIXENT")
+    trials_df = pd.read_csv(TRIALS_CSV, dtype=str).fillna("") if TRIALS_CSV.exists() else pd.DataFrame()
+    fda_df = pd.read_csv(FDA_CSV, dtype=str).fillna("") if FDA_CSV.exists() else pd.DataFrame()
+    return trials_df, fda_df
