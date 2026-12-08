@@ -52,10 +52,56 @@ FALLBACK_TRIALS = {
     ],
 }
 
+def fetch_live_fda_catalog(limit: int = 30) -> dict[str, list[str]]:
+    """
+    Dynamically discovers live FDA-approved sponsors and drug brand names from
+    openFDA Drugs@FDA (similar to live ticker discovery in yfinance).
+    Merges live discoveries with baseline COMPANY_DRUG_MAP.
+    """
+    merged_catalog: dict[str, list[str]] = {k: list(v) for k, v in COMPANY_DRUG_MAP.items()}
+    url = "https://fda.gov"
+    params = {
+        "search": "submissions.submission_status:AP",
+        "limit": limit,
+    }
+    resp = requests.get(url, params=params, headers=HEADERS, timeout=15)
+    resp.raise_for_status()
+    results = resp.json().get("results", [])
+
+    for item in results:
+        raw_sponsor = str(item.get("sponsor_name", "")).strip()
+        if not raw_sponsor:
+            continue
+        sponsor = raw_sponsor.title()
+        products = item.get("products", [])
+        brands = [
+            str(p.get("brand_name", "")).strip().upper()
+            for p in products
+            if p.get("brand_name")
+        ]
+        if brands:
+            merged_catalog.setdefault(sponsor, [])
+            for b in brands:
+                if b not in merged_catalog[sponsor]:
+                    merged_catalog[sponsor].append(b)
+    return merged_catalog
+
 def seed_sponsor_fallback(sponsor: str, drug_name: str):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     now_utc = datetime.now(timezone.utc).isoformat()
-    entries = FALLBACK_TRIALS.get(sponsor, FALLBACK_TRIALS["Regeneron"])
+    entries = FALLBACK_TRIALS.get(
+        sponsor,
+        [
+            (
+                "NCT06000001",
+                f"Governed Baseline Evaluation Study for {drug_name.upper()} ({sponsor})",
+                "RECRUITING",
+                "PHASE3",
+                "Target Clinical Indication",
+                f"Baseline governed protocol summary for {drug_name.upper()} sponsored by {sponsor}.",
+            )
+        ],
+    )
     trials_df = pd.DataFrame([
         {
             "nct_id": nct,
@@ -65,7 +111,7 @@ def seed_sponsor_fallback(sponsor: str, drug_name: str):
             "phases": phase,
             "conditions": cond,
             "summary": summary,
-            "last_updated": "2026-11-15",
+            "last_updated": "2026-12-08",
             "ingested_at_utc": now_utc,
             "classification": "PUBLIC_REGULATORY"
         }
@@ -77,7 +123,7 @@ def seed_sponsor_fallback(sponsor: str, drug_name: str):
         {
             "safety_report_id": "24010001",
             "drug_name": drug_name.upper(),
-            "receive_date": "20261110",
+            "receive_date": "20261201",
             "serious": "Non-Serious",
             "reactions": "Fatigue, Headache, Nausea",
             "outcome": "1",
@@ -174,6 +220,7 @@ def fetch_live_fda_events(drug_name: str = "DUPIXENT", limit: int = 15, replace:
             combined = new_df
         combined.to_csv(FDA_CSV, index=False)
     return new_df
+
 
 def load_lakehouse_tables() -> tuple[pd.DataFrame, pd.DataFrame]:
     if not TRIALS_CSV.exists() or not FDA_CSV.exists():
