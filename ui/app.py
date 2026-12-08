@@ -263,11 +263,11 @@ with tab_copilot:
             )
             if st.button("✉️ Send Governed PDF Report", key="send_pdf_email_btn"):
                 try:
-                    emailer_cfg = st.secrets["emailer"]
-                    sender_email = emailer_cfg.get("username") or emailer_cfg.get("sender_email", "")
-                    app_password = emailer_cfg["app_password"]
-                except Exception:
-                    st.error("Missing `[emailer]` (`username`, `app_password`) in Streamlit Secrets.")
+                    gmail_cfg = st.secrets["gmail"]
+                    sender_email = gmail_cfg["username"]
+                    app_password = gmail_cfg["app_password"]
+                except Exception as sec_err:
+                    st.error(f"Missing `[gmail]` (`username`, `app_password`) in Streamlit Secrets ({sec_err}).")
                     sender_email, app_password = "", ""
                 if sender_email and app_password:
                     if not recipient_emails.strip():
