@@ -109,7 +109,12 @@ with st.sidebar:
         )
         model_choice = st.selectbox(
             "Groq Model",
-            ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+            [
+                "openai/gpt-oss-120b",
+                "openai/gpt-oss-20b",
+                "qwen/qwen3.8-27b",
+                "llama-3.3-70b-versatile",
+            ]
         )
         if not api_key.strip():
             st.warning("Enter a Groq API key above (or add GROQ_API_KEY in Secrets). Falling back to Local Mode until provided.")
