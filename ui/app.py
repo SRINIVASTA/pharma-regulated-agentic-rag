@@ -183,13 +183,32 @@ with tab_copilot:
                 st.caption(doc["content"])
 
 with tab_lakehouse:
+    st.subheader("🌐 Discovered Sponsor & FDA Drug Product Catalog")
+    catalog_rows = [
+        {
+            "Sponsor": sp,
+            "FDA Drug Products": ", ".join(drugs),
+            "Drug Count": len(drugs),
+        }
+        for sp, drugs in active_catalog.items()
+    ]
+    catalog_df = pd.DataFrame(catalog_rows)
+    st.dataframe(catalog_df, use_container_width=True, hide_index=True)
+    st.download_button(
+        "⬇️ Download Sponsor & Drug Catalog CSV",
+        catalog_df.to_csv(index=False).encode("utf-8"),
+        "discovered_sponsor_drug_catalog.csv",
+        "text/csv",
+    )
+
+    st.divider()
     st.subheader(f"Silver Layer CSV: {sponsor_input} ClinicalTrials.gov Protocols")
     st.dataframe(trials_df, use_container_width=True)
     st.download_button(
         "⬇️ Download Clinical Trials CSV",
         trials_df.to_csv(index=False).encode("utf-8"),
         "silver_clinical_trials.csv",
-        "text/csv"
+        "text/csv",
     )
 
     st.subheader(f"Silver Layer CSV: {drug_input} openFDA Adverse Event Reports")
@@ -201,7 +220,7 @@ with tab_lakehouse:
             "⬇️ Download FDA FAERS CSV",
             fda_df.to_csv(index=False).encode("utf-8"),
             "silver_fda_events.csv",
-            "text/csv"
+            "text/csv",
         )
 
 with tab_audit:
