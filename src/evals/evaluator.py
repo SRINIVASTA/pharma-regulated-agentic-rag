@@ -9,8 +9,15 @@ def evaluate_grounding(answer: str, retrieved_docs: list[dict]) -> dict:
             "passed_gate": False,
         }
 
-    # Normalize non-breaking/narrow spaces that some LLMs insert around brackets
-    clean_answer = answer.replace("\u202f", " ").replace("\xa0", " ")
+    # Normalize Unicode spaces, dashes, and full-width brackets emitted by open-weight LLMs
+    clean_answer = (
+        answer.replace("\u202f", " ")
+        .replace("\xa0", " ")
+        .replace("\u2011", "-")
+        .replace("\u2013", "-")
+        .replace("【", "[")
+        .replace("】", "]")
+    )
 
     valid_ids = {d["doc_id"].strip() for d in retrieved_docs}
     cited_ids = {m.strip() for m in re.findall(r"\[\s*(NCT\d+|FAERS-\d+)\s*\]", clean_answer)}
