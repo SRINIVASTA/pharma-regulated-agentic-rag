@@ -162,11 +162,11 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-col1, col2, col3, col4 = st.columns([0.9, 0.9, 1.4, 1.8])
+col1, col2, col3, col4 = st.columns([0.9, 0.9, 1.4, 1.4])
 col1.metric("Governed Clinical Trials", len(trials_df))
 col2.metric("FDA Safety Reports (FAERS)", len(fda_df) if user_role != "External_Auditor" else "Masked (RBAC)")
 col3.metric("Active RBAC Role", user_role)
-col4.metric("Synthesis Mode", f"Groq ({model_choice})" if use_groq else "Local Grounded Mode")
+col4.metric("Synthesis Mode", "Groq Cloud (Online)" if use_groq else "Local Grounded Mode")
 
 tab_copilot, tab_lakehouse, tab_audit = st.tabs(["🤖 Agentic Copilot", "🗄️ Governed CSV Tables", "🛡️ Compliance Audit Trail"])
 
