@@ -11,6 +11,20 @@ def route_intent(query: str) -> str:
         return "HYBRID_SQL_AND_RAG"
     return "RAG_EVIDENCE_SYNTHESIS"
 
+def _build_local_fallback(route: str, sql_summary: str, retrieved_docs: list[dict], allow_pv: bool, warning_note: str = "") -> str:
+    if not retrieved_docs:
+        return "No governed records found in the lakehouse. Click 'Sync Selected Sponsor & Drug' in the sidebar first."
+    bullets = [f"- **{d['title']}** ({d['source_type']}): {d['content'][:260]}... [{d['doc_id']}]" for d in retrieved_docs]
+    prefix = f"> ⚠️ *{warning_note}*\n\n" if warning_note else ""
+    answer = (
+        f"{prefix}### Governed Evidence Summary ({route})\n"
+        f"**Lakehouse Telemetry:** {sql_summary}\n\n"
+        + "\n".join(bullets)
+    )
+    if not allow_pv:
+        answer += "\n\n*Note: Restricted Pharmacovigilance (FAERS) records were masked under RBAC policy for your role.*"
+    return answer
+
 def run_copilot_workflow(
     user_query: str,
     user_role: str,
@@ -37,38 +51,37 @@ def run_copilot_workflow(
     retrieved_docs = retriever.retrieve(sanitized_query, top_k=4)
 
     if api_key and retrieved_docs:
-        client = OpenAI(
-            api_key=api_key,
-            base_url="https://groq.com"
-        )
-        evidence_block = "\n\n".join(d["content"] for d in retrieved_docs)
-        system_prompt = (
-            "You are a Regulated Pharmaceutical & Clinical AI Copilot. Answer ONLY using the provided evidence. "
-            "Every claim MUST end with an inline citation using the exact document ID in brackets, e.g., [NCT01234567] or [FAERS-12345]. "
-            "Never invent clinical data."
-        )
-        user_prompt = f"SQL Lakehouse Metrics: {sql_summary}\n\nRetrieved Evidence:\n{evidence_block}\n\nQuestion: {sanitized_query}"
-        completion = client.chat.completions.create(
-            model=model_name,
-            temperature=0.0,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt}
-            ]
-        )
-        answer = completion.choices[0].message.content
-    else:
-        if not retrieved_docs:
-            answer = "No governed records found in the lakehouse. Click 'Sync Selected Sponsor & Drug' in the sidebar first."
-        else:
-            bullets = [f"- **{d['title']}** ({d['source_type']}): {d['content'][:260]}... [{d['doc_id']}]" for d in retrieved_docs]
-            answer = (
-                f"### Governed Evidence Summary ({route})\n"
-                f"**Lakehouse Telemetry:** {sql_summary}\n\n"
-                + "\n".join(bullets)
+        try:
+            client = OpenAI(
+                api_key=api_key.strip(),
+                base_url="https://groq.com"
             )
-            if not allow_pv:
-                answer += "\n\n*Note: Restricted Pharmacovigilance (FAERS) records were masked under RBAC policy for your role.*"
+            evidence_block = "\n\n".join(d["content"] for d in retrieved_docs)
+            system_prompt = (
+                "You are a Regulated Pharmaceutical & Clinical AI Copilot. Answer ONLY using the provided evidence. "
+                "Every claim MUST end with an inline citation using the exact document ID in brackets, e.g., [NCT01234567] or [FAERS-12345]. "
+                "Never invent clinical data."
+            )
+            user_prompt = f"SQL Lakehouse Metrics: {sql_summary}\n\nRetrieved Evidence:\n{evidence_block}\n\nQuestion: {sanitized_query}"
+            completion = client.chat.completions.create(
+                model=model_name,
+                temperature=0.0,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt}
+                ]
+            )
+            answer = completion.choices[0].message.content
+        except Exception as e:
+            answer = _build_local_fallback(
+                route,
+                sql_summary,
+                retrieved_docs,
+                allow_pv,
+                warning_note=f"Groq API Fallback Triggered ({type(e).__name__}: {e}). Showing Local Grounded Mode output."
+            )
+    else:
+        answer = _build_local_fallback(route, sql_summary, retrieved_docs, allow_pv)
 
     eval_metrics = evaluate_grounding(answer, retrieved_docs)
     audit_record = write_audit_log(
