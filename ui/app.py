@@ -1,6 +1,7 @@
 import sys
 import json
 import importlib
+from collections import Counter
 from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
@@ -29,7 +30,11 @@ from src.pipelines.live_fetcher import (
     FDA_CSV,
 )
 from src.agents.copilot_agent import run_copilot_workflow
-from src.governance.guardrails import verify_audit_chain
+from src.governance.guardrails import (
+    verify_audit_chain,
+    sanitize_dataframe_phi,
+    record_electronic_signoff,
+)
 
 st.set_page_config(page_title="Pharma Regulated Agentic RAG", page_icon="🧬", layout="wide")
 
@@ -60,9 +65,16 @@ with st.sidebar:
     drug_choice = st.selectbox("FDA Drug Product (FAERS)", mapped_drugs)
     drug_input = st.text_input("Enter Custom FDA Drug", value="") if drug_choice == "Custom..." else drug_choice
 
+    # Auto-seed matching sponsor/drug baseline immediately when dropdown selection changes
+    current_pair = (sponsor_input.strip(), drug_input.strip())
+    if current_pair[0] and current_pair[1] and st.session_state.get("active_pair") != current_pair:
+        seed_sponsor_fallback(current_pair[0], current_pair[1])
+        st.session_state["active_pair"] = current_pair
+
     if st.button("🔄 Sync Selected Sponsor & Drug", use_container_width=True):
-        with st.spinner(f"Loading only {sponsor_input} trials & {drug_input} safety reports..."):
+        with st.spinner(f"Fetching live {sponsor_input} trials & {drug_input} safety reports..."):
             seed_sponsor_fallback(sponsor_input, drug_input)
+            st.session_state["active_pair"] = current_pair
             trials_msg, fda_msg = "", ""
             try:
                 t_df = fetch_live_clinical_trials(sponsor=sponsor_input, limit=15, replace=True)
@@ -83,18 +95,22 @@ with st.sidebar:
     uploaded_trials = st.file_uploader("Upload Clinical Trials CSV", type=["csv"])
     if uploaded_trials is not None:
         up_t_df = pd.read_csv(uploaded_trials, dtype=str).fillna("")
+        up_t_df, t_phi_flags = sanitize_dataframe_phi(up_t_df)
         if "classification" not in up_t_df.columns:
             up_t_df["classification"] = "PUBLIC_REGULATORY"
         up_t_df.to_csv(TRIALS_CSV, index=False)
-        st.success(f"Loaded {len(up_t_df)} custom trial rows!")
+        phi_note = f" (Scrubbed PHI: {', '.join(t_phi_flags)})" if t_phi_flags else ""
+        st.success(f"Loaded {len(up_t_df)} custom trial rows!{phi_note}")
 
     uploaded_fda = st.file_uploader("Upload Safety Events CSV", type=["csv"])
     if uploaded_fda is not None:
         up_f_df = pd.read_csv(uploaded_fda, dtype=str).fillna("")
+        up_f_df, f_phi_flags = sanitize_dataframe_phi(up_f_df)
         if "classification" not in up_f_df.columns:
             up_f_df["classification"] = "RESTRICTED_PV_DATA"
         up_f_df.to_csv(FDA_CSV, index=False)
-        st.success(f"Loaded {len(up_f_df)} custom safety rows!")
+        phi_note = f" (Scrubbed PHI: {', '.join(f_phi_flags)})" if f_phi_flags else ""
+        st.success(f"Loaded {len(up_f_df)} custom safety rows!{phi_note}")
 
     st.divider()
     st.header("3. Access Governance (RBAC)")
@@ -137,8 +153,8 @@ with st.sidebar:
         )
         if not api_key.strip():
             st.warning("Enter a Groq API key above (or add GROQ_API_KEY in Secrets). Falling back to Local Mode until provided.")
-trials_df, fda_df = load_lakehouse_tables()
 
+trials_df, fda_df = load_lakehouse_tables()
 use_groq = (engine_mode == "Groq Cloud LLM (API Key)") and bool(api_key.strip())
 
 col1, col2, col3, col4 = st.columns(4)
@@ -152,7 +168,7 @@ tab_copilot, tab_lakehouse, tab_audit = st.tabs(["🤖 Agentic Copilot", "🗄�
 with tab_copilot:
     sample_prompts = [
         f"Summarize active {sponsor_input} Phase 3 clinical trials and their target conditions.",
-        f"What are the most common adverse reactions reported for {drug_input} in openFDA FAERS?",
+        f"What are the most common adverse reactions and serious safety signals reported for {drug_input} in openFDA FAERS?",
         "How many clinical trials are currently recruiting vs completed? Also check patient MRN-998877."
     ]
     selected_sample = st.selectbox("Try a sample regulated query:", ["Custom query..."] + sample_prompts)
@@ -160,7 +176,7 @@ with tab_copilot:
     user_query = st.text_area("Ask the Governed AI Copilot:", value=default_q, height=90, placeholder="Ask about clinical trial protocols, trial counts, or FDA adverse events...")
 
     if st.button("🚀 Run Governed Agent Workflow", type="primary") and user_query.strip():
-        result = run_copilot_workflow(
+        st.session_state["latest_result"] = run_copilot_workflow(
             user_query=user_query,
             user_role=user_role,
             trials_df=trials_df,
@@ -168,16 +184,47 @@ with tab_copilot:
             api_key=api_key.strip() if use_groq else None,
             model_name=model_choice
         )
+        st.session_state["signed_off_hash"] = None
+
+    if "latest_result" in st.session_state and st.session_state["latest_result"]:
+        result = st.session_state["latest_result"]
+        metrics = result["eval_metrics"]
 
         g1, g2, g3 = st.columns(3)
-        g1.info(f"**Agent Route:** `{result['route']}`")
-        g2.success(f"**Grounding Faithfulness:** `{result['eval_metrics']['faithfulness']}` (Gate: {'PASS' if result['eval_metrics']['passed_gate'] else 'WARN'})")
+        route_label = f"`{result['route']}`" + (" *(Self-Corrected)*" if result.get("self_corrected") else "")
+        g1.info(f"**Agent Route:** {route_label}")
+
+        gate_text = "PASS" if metrics["passed_gate"] else "WARN"
+        score_detail = f"`{metrics['faithfulness']}` (Gate: {gate_text} | Coverage: `{metrics.get('citation_coverage', 'N/A')}`)"
+        if metrics["passed_gate"]:
+            g2.success(f"**Grounding Faithfulness:** {score_detail}")
+        else:
+            g2.warning(f"**Grounding Faithfulness:** {score_detail}")
+
         if result["pii_flags"]:
             g3.warning(f"**PII/PHI Redacted:** `{', '.join(result['pii_flags'])}`")
         else:
             g3.info("**PII/PHI Check:** Clean (0 leaks)")
 
+        if metrics.get("hallucinated_citations"):
+            st.error(f"🚨 Hallucinated Citations Blocked: `{', '.join(metrics['hallucinated_citations'])}`")
+
         st.markdown(result["answer"])
+
+        # 21 CFR Part 11 Electronic Sign-Off Controls
+        record_hash = result.get("audit_record", {}).get("record_hash", "")
+        if record_hash and user_role in ("Clinical_Scientist", "Safety_Officer"):
+            with st.expander("✍️ 21 CFR Part 11 Electronic Review & Sign-Off"):
+                attestation = st.text_input(
+                    "Regulatory Attestation Note",
+                    value=f"Reviewed and verified clinical/PV synthesis by {user_role}.",
+                    key="attestation_input",
+                )
+                if st.button("✅ Electronically Sign & Append to Audit Chain"):
+                    signoff_rec = record_electronic_signoff(user_role, record_hash, attestation)
+                    st.session_state["signed_off_hash"] = signoff_rec["record_hash"]
+                if st.session_state.get("signed_off_hash"):
+                    st.success(f"Signed off! Appended SHA-256 block `{st.session_state['signed_off_hash'][:16]}...` to audit ledger.")
 
         with st.expander("🔍 View Retrieved Grounding Evidence & Citations"):
             for doc in result["retrieved_docs"]:
@@ -185,6 +232,31 @@ with tab_copilot:
                 st.caption(doc["content"])
 
 with tab_lakehouse:
+    st.subheader("📊 Lakehouse Clinical & Pharmacovigilance Telemetry")
+    c_left, c_right = st.columns(2)
+    with c_left:
+        st.markdown("**Clinical Trials by Status**")
+        if not trials_df.empty and "status" in trials_df.columns:
+            st.bar_chart(trials_df["status"].value_counts())
+        else:
+            st.info("No clinical trial status data available.")
+
+    with c_right:
+        st.markdown("**Top Reported MedDRA Reactions (FAERS)**")
+        if user_role == "External_Auditor":
+            st.warning("Masked under RBAC policy (`External_Auditor`).")
+        elif not fda_df.empty and "reactions" in fda_df.columns:
+            rx_counts = Counter()
+            for r_str in fda_df["reactions"].dropna():
+                for item in [x.strip() for x in str(r_str).split(",") if x.strip()]:
+                    rx_counts[item] += 1
+            if rx_counts:
+                rx_series = pd.Series(dict(rx_counts.most_common(8)))
+                st.bar_chart(rx_series)
+        else:
+            st.info("No FAERS reaction data available.")
+
+    st.divider()
     st.subheader("🌐 Discovered Sponsor & FDA Drug Product Catalog")
     catalog_rows = [
         {
