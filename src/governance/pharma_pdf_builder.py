@@ -1,9 +1,10 @@
 import io
+import re
 from datetime import datetime
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter, portrait
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether
 from src.governance.letterhead import (
     IST_TZ,
     REGULAR_FONT,
@@ -146,8 +147,9 @@ def build_pharma_brief_pdf(
     # 2. Grounded Synthesis
     story.append(Paragraph("2. Grounded Regulatory & Safety Synthesis", section_style))
     for para in str(result.get("answer", "")).split("\n"):
-        if para.strip():
-            story.append(Paragraph(clean_pdf_text(para), body_style))
+        cleaned_line = re.sub(r"^#+\s*", "", para).strip()
+        if cleaned_line:
+            story.append(Paragraph(clean_pdf_text(cleaned_line), body_style))
 
     # 3. Retrieved Evidence Citations
     story.append(Paragraph("3. Verified Source Evidence & Lineage", section_style))
@@ -157,9 +159,13 @@ def build_pharma_brief_pdf(
             f"{clean_pdf_text(doc_item['source_type'])} | "
             f"Relevance: {doc_item['relevance_score']}"
         )
-        story.append(Paragraph(header_line, caption_style))
-        story.append(Paragraph(clean_pdf_text(doc_item["content"]), caption_style))
-        story.append(Spacer(1, 3))
+        story.append(
+            KeepTogether([
+                Paragraph(header_line, caption_style),
+                Paragraph(clean_pdf_text(doc_item["content"]), caption_style),
+                Spacer(1, 3),
+            ])
+        )
 
     def _on_page(canvas, d):
         draw_letterhead_footer(canvas, d, cfg)
