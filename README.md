@@ -154,9 +154,11 @@ Open your browser and navigate to `http://localhost:8501`.
 
 This repository is licensed under the MIT License — Copyright (c) 2026 [SRINIVASTA](https://github.com/SRINIVASTA).
 
-## Disclaimer
+## Disclaimer & Trademark Notice
 
-This software is intended for pharmaceutical data engineering, pharmacovigilance research, and GxP compliance workflow demonstrations. It does not constitute clinical, medical, or regulatory advice, and users must independently verify AI-synthesized outputs against authoritative regulatory sources.
+This software is intended solely for pharmaceutical data engineering, pharmacovigilance research, and GxP compliance workflow demonstrations. It does not constitute clinical, medical, or regulatory advice, and users must independently verify AI-synthesized outputs against authoritative regulatory sources.
+
+All pharmaceutical company names, sponsor names, and drug brand names referenced in this repository are trademarks or registered trademarks of their respective owners. They are used strictly as public search parameters to query open U.S. government regulatory registries (**NIH ClinicalTrials.gov** and **openFDA FAERS**) and do not imply any affiliation, sponsorship, or endorsement.
 
 ## ⭐ Support & Contribution
 
