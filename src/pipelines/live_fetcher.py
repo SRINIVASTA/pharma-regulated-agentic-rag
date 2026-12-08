@@ -52,40 +52,64 @@ FALLBACK_TRIALS = {
     ],
 }
 
-def fetch_live_fda_catalog(limit: int = 30) -> dict[str, list[str]]:
-    """
-    Dynamically discovers live FDA-approved sponsors and drug brand names from
-    openFDA Drugs@FDA (similar to live ticker discovery in yfinance).
-    Merges live discoveries with baseline COMPANY_DRUG_MAP.
-    """
+def fetch_live_fda_catalog(limit: int = 30, openfda_key: str | None = None) -> dict[str, list[str]]:
     merged_catalog: dict[str, list[str]] = {k: list(v) for k, v in COMPANY_DRUG_MAP.items()}
-    url = "https://fda.gov"
-    params = {
-        "search": "submissions.submission_status:AP",
-        "limit": limit,
+
+    # Primary: openFDA Drugs@FDA
+    try:
+        url = "https://fda.gov"
+        params = {"search": "submissions.submission_status:AP", "limit": limit}
+        if openfda_key:
+            params["api_key"] = openfda_key.strip()
+        resp = requests.get(url, params=params, headers=HEADERS, timeout=12)
+        resp.raise_for_status()
+        for item in resp.json().get("results", []):
+            sponsor = str(item.get("sponsor_name", "")).strip().title()
+            brands = [
+                str(p.get("brand_name", "")).strip().upper()
+                for p in item.get("products", [])
+                if p.get("brand_name")
+            ]
+            if sponsor and brands:
+                merged_catalog.setdefault(sponsor, [])
+                for b in brands:
+                    if b not in merged_catalog[sponsor]:
+                        merged_catalog[sponsor].append(b)
+        return merged_catalog
+    except Exception:
+        pass
+
+    # Secondary Live Source (Zero-Key Cloud-Safe): NIH ClinicalTrials.gov v2
+    ct_url = "https://clinicaltrials.gov"
+    ct_params = {
+        "filter.overallStatus": "RECRUITING",
+        "query.term": "PHASE3",
+        "pageSize": limit,
+        "format": "json",
     }
-    resp = requests.get(url, params=params, headers=HEADERS, timeout=15)
-    resp.raise_for_status()
-    results = resp.json().get("results", [])
-
-    for item in results:
-        raw_sponsor = str(item.get("sponsor_name", "")).strip()
-        if not raw_sponsor:
-            continue
-        sponsor = raw_sponsor.title()
-        products = item.get("products", [])
-        brands = [
-            str(p.get("brand_name", "")).strip().upper()
-            for p in products
-            if p.get("brand_name")
+    ct_resp = requests.get(ct_url, params=ct_params, headers=HEADERS, timeout=15)
+    ct_resp.raise_for_status()
+    for study in ct_resp.json().get("studies", []):
+        proto = study.get("protocolSection", {})
+        sponsor = (
+            proto.get("sponsorCollaboratorsModule", {})
+            .get("leadSponsor", {})
+            .get("name", "")
+            .strip()
+        )
+        interventions = proto.get("armsInterventionsModule", {}).get("interventions", [])
+        drugs = [
+            str(iv.get("name", "")).strip().upper()
+            for iv in interventions
+            if iv.get("type") == "DRUG" and iv.get("name")
         ]
-        if brands:
+        if sponsor and drugs:
             merged_catalog.setdefault(sponsor, [])
-            for b in brands:
-                if b not in merged_catalog[sponsor]:
-                    merged_catalog[sponsor].append(b)
-    return merged_catalog
+            for d in drugs:
+                if d not in merged_catalog[sponsor]:
+                    merged_catalog[sponsor].append(d)
 
+    return merged_catalog
 def seed_sponsor_fallback(sponsor: str, drug_name: str):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     now_utc = datetime.now(timezone.utc).isoformat()
@@ -132,6 +156,7 @@ def seed_sponsor_fallback(sponsor: str, drug_name: str):
         }
     ])
     fda_df.to_csv(FDA_CSV, index=False)
+
 
 def fetch_live_clinical_trials(sponsor: str = "Regeneron", limit: int = 15, replace: bool = True) -> pd.DataFrame:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -180,6 +205,7 @@ def fetch_live_clinical_trials(sponsor: str = "Regeneron", limit: int = 15, repl
             combined = new_df
         combined.to_csv(TRIALS_CSV, index=False)
     return new_df
+
 
 def fetch_live_fda_events(drug_name: str = "DUPIXENT", limit: int = 15, replace: bool = True) -> pd.DataFrame:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
