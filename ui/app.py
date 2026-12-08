@@ -9,13 +9,16 @@ import pandas as pd
 import src.pipelines.live_fetcher as live_fetcher
 import src.rag.retriever as retriever_mod
 import src.agents.copilot_agent as agent_mod
+import src.evals.evaluator as eval_mod
 
 importlib.reload(live_fetcher)
 importlib.reload(retriever_mod)
 importlib.reload(agent_mod)
+importlib.reload(eval_mod)
 
 from src.pipelines.live_fetcher import (
     COMPANY_DRUG_MAP,
+    fetch_live_fda_catalog,
     seed_sponsor_fallback,
     fetch_live_clinical_trials,
     fetch_live_fda_events,
@@ -30,13 +33,27 @@ st.set_page_config(page_title="Pharma Regulated Agentic RAG", page_icon="🧬", 
 st.title("🧬 Pharma Regulated Agentic AI & RAG Copilot")
 st.caption("Governed Clinical Trials & Pharmacovigilance Intelligence | Live NIH ClinicalTrials.gov v2 + openFDA CSV Lakehouse")
 
+if "drug_catalog" not in st.session_state:
+    st.session_state["drug_catalog"] = {k: list(v) for k, v in COMPANY_DRUG_MAP.items()}
+
 with st.sidebar:
     st.header("1. Live Regulatory Data Sync")
-    sponsor_list = list(COMPANY_DRUG_MAP.keys()) + ["Custom..."]
+
+    if st.button("🌐 Discover Live FDA Sponsors & Drugs", use_container_width=True):
+        with st.spinner("Querying openFDA Drugs@FDA catalog..."):
+            try:
+                live_map = fetch_live_fda_catalog(limit=30)
+                st.session_state["drug_catalog"] = live_map
+                st.success(f"Discovered {len(live_map)} active FDA sponsors!")
+            except Exception as e:
+                st.warning(f"Using governed baseline catalog ({e})")
+
+    active_catalog = st.session_state["drug_catalog"]
+    sponsor_list = list(active_catalog.keys()) + ["Custom..."]
     sponsor_choice = st.selectbox("Clinical Trial Sponsor", sponsor_list)
     sponsor_input = st.text_input("Enter Custom Sponsor", value="") if sponsor_choice == "Custom..." else sponsor_choice
 
-    mapped_drugs = COMPANY_DRUG_MAP.get(sponsor_choice, []) + ["Custom..."]
+    mapped_drugs = active_catalog.get(sponsor_choice, []) + ["Custom..."]
     drug_choice = st.selectbox("FDA Drug Product (FAERS)", mapped_drugs)
     drug_input = st.text_input("Enter Custom FDA Drug", value="") if drug_choice == "Custom..." else drug_choice
 
