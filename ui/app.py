@@ -188,16 +188,25 @@ with st.sidebar:
             value=f"Regulated Clinical & PV Brief: {sponsor_input} ({drug_input})",
             key="sidebar_email_subject",
         )
+        dispatch_pin_input = st.text_input(
+            "Admin Dispatch PIN",
+            type="password",
+            placeholder="Enter PIN to send email",
+            key="sidebar_dispatch_pin",
+        )
         if st.button("✉️ Send PDF via Gmail", use_container_width=True, key="sidebar_send_email_btn"):
             try:
                 gmail_cfg = st.secrets["gmail"]
                 sender_email = gmail_cfg["username"]
                 app_password = gmail_cfg["app_password"]
+                expected_pin = str(gmail_cfg.get("dispatch_pin", "")).strip()
             except Exception as sec_err:
                 st.error(f"Missing `[gmail]` (`username`, `app_password`) in Secrets ({sec_err}).")
-                sender_email, app_password = "", ""
+                sender_email, app_password, expected_pin = "", "", ""
 
-            if sender_email and app_password:
+            if expected_pin and dispatch_pin_input.strip() != expected_pin:
+                st.error("Invalid Dispatch PIN. Public visitors can download the PDF directly above.")
+            elif sender_email and app_password:
                 if not recipient_emails.strip():
                     st.warning("Enter at least one recipient email.")
                 else:
