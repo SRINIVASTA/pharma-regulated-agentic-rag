@@ -1,5 +1,5 @@
+import requests
 import pandas as pd
-from openai import OpenAI
 from src.governance.guardrails import redact_pii_phi, check_rbac_access, write_audit_log
 from src.rag.retriever import GovernedHybridRetriever
 from src.evals.evaluator import evaluate_grounding
@@ -31,7 +31,7 @@ def run_copilot_workflow(
     trials_df: pd.DataFrame,
     fda_df: pd.DataFrame,
     api_key: str | None = None,
-    model_name: str = "llama-3.3-70b-versatile"
+    model_name: str = "openai/gpt-oss-120b"
 ) -> dict:
     sanitized_query, pii_flags = redact_pii_phi(user_query)
     allow_pv = check_rbac_access(user_role, "RESTRICTED_PV_DATA")
@@ -52,10 +52,6 @@ def run_copilot_workflow(
 
     if api_key and retrieved_docs:
         try:
-            client = OpenAI(
-                api_key=api_key.strip(),
-                base_url="https://groq.com"
-            )
             evidence_block = "\n\n".join(d["content"] for d in retrieved_docs)
             system_prompt = (
                 "You are a Regulated Pharmaceutical & Clinical AI Copilot. Answer ONLY using the provided evidence. "
@@ -63,22 +59,34 @@ def run_copilot_workflow(
                 "Never invent clinical data."
             )
             user_prompt = f"SQL Lakehouse Metrics: {sql_summary}\n\nRetrieved Evidence:\n{evidence_block}\n\nQuestion: {sanitized_query}"
-            completion = client.chat.completions.create(
-                model=model_name,
-                temperature=0.0,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ]
+
+            resp = requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {api_key.strip()}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": model_name,
+                    "temperature": 0.1,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                },
+                timeout=25,
             )
-            answer = completion.choices[0].message.content
+            if not resp.ok:
+                raise RuntimeError(f"HTTP {resp.status_code}: {resp.text[:250]}")
+
+            answer = resp.json()["choices"][0]["message"]["content"]
         except Exception as e:
             answer = _build_local_fallback(
                 route,
                 sql_summary,
                 retrieved_docs,
                 allow_pv,
-                warning_note=f"Groq API Fallback Triggered ({type(e).__name__}: {e}). Showing Local Grounded Mode output."
+                warning_note=f"Groq API Fallback Triggered ({e}). Showing Local Grounded Mode output."
             )
     else:
         answer = _build_local_fallback(route, sql_summary, retrieved_docs, allow_pv)
