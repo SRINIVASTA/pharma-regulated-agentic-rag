@@ -27,6 +27,12 @@ COMPANY_DRUG_MAP = {
     "Alnylam": ["LIVSAYIS", "AMVUTTRA", "ONPATTRO"],
 }
 
+SPONSOR_QUERY_ALIASES = {
+    "Johnson & Johnson": "Janssen",
+    "Roche": "Hoffmann-La Roche",
+    "Alnylam": "Alnylam Pharmaceuticals",
+}
+
 FALLBACK_TRIALS = {
     "Regeneron": [
         ("NCT05912348", "Study of Dupilumab in Adult Patients With Moderate-to-Severe Atopic Dermatitis", "RECRUITING", "PHASE3", "Atopic Dermatitis", "Randomized Phase 3 study evaluating long-term efficacy and safety of dupilumab."),
@@ -56,13 +62,43 @@ FALLBACK_TRIALS = {
         ("NCT05933410", "Osimertinib (Tagrisso) Maintenance Therapy in EGFR-Mutated NSCLC", "RECRUITING", "PHASE3", "Non-Small Cell Lung Cancer", "Progression-free survival in unresectable Stage III EGFRm NSCLC."),
         ("NCT05877219", "Dapagliflozin (Farxiga) Renal and Cardiovascular Outcomes Trial", "COMPLETED", "PHASE3", "Chronic Kidney Disease", "Evaluating eGFR decline and kidney failure endpoints."),
     ],
+    "Vertex": [
+        ("NCT05941208", "Phase 3 Evaluation of Suzetrigine (JOURNAVX) in Acute Post-Surgical Pain", "COMPLETED", "PHASE3", "Moderate-to-Severe Acute Pain", "Randomized double-blind trial evaluating pain intensity reduction over 48 hours."),
+        ("NCT05890144", "Long-Term Safety and Efficacy of Exagamglogene Autotemcel (CASGEVY) in Sickle Cell Disease", "RECRUITING", "PHASE3", "Sickle Cell Disease", "Multi-center Phase 3 gene-editing outcomes study tracking vaso-occlusive crises."),
+    ],
+    "Novo Nordisk": [
+        ("NCT06024511", "Once-Weekly Insulin Icodec (AWIQLI) vs Daily Basal Insulin in Type 2 Diabetes", "RECRUITING", "PHASE3", "Type 2 Diabetes Mellitus", "Phase 3a treat-to-target study evaluating HbA1c reduction and hypoglycemia rates."),
+        ("NCT05910877", "Semaglutide (WEGOVY) Cardiovascular Outcomes in Patients With Obesity", "COMPLETED", "PHASE3", "Obesity and Cardiovascular Disease", "Evaluating major adverse cardiovascular event reduction in adults without diabetes."),
+    ],
+    "Johnson & Johnson": [
+        ("NCT06041190", "Phase 3 Study of Icotrokinra (ICOTYDE) in Moderate-to-Severe Plaque Psoriasis", "RECRUITING", "PHASE3", "Plaque Psoriasis", "Evaluating PASI 90 and IGA 0/1 response rates of targeted oral IL-23 receptor peptide."),
+        ("NCT05977320", "Daratumumab (DARZALEX) Subcutaneous Regimen in Newly Diagnosed Multiple Myeloma", "ACTIVE_NOT_RECRUITING", "PHASE3", "Multiple Myeloma", "Assessing minimal residual disease negativity and progression-free survival."),
+    ],
+    "Bayer": [
+        ("NCT05866210", "Finerenone (KERENDIA) Outcomes Study in Heart Failure With Preserved Ejection Fraction", "COMPLETED", "PHASE3", "Heart Failure", "Evaluating cardiovascular death and total heart failure events."),
+        ("NCT05950188", "Darolutamide (NUBEQA) Plus Androgen Deprivation Therapy in Metastatic Prostate Cancer", "RECRUITING", "PHASE3", "Prostate Cancer", "Phase 3 study measuring radiological progression-free survival."),
+    ],
+    "Alnylam": [
+        ("NCT05788412", "Vutrisiran (AMVUTTRA) in Transthyretin Amyloidosis With Cardiomyopathy", "COMPLETED", "PHASE3", "ATTR Amyloidosis with Cardiomyopathy", "Evaluating all-cause mortality and recurrent cardiovascular hospitalizations."),
+        ("NCT06019844", "Patisiran (ONPATTRO) Long-Term Neurological Progression Follow-Up", "RECRUITING", "PHASE3", "Hereditary Transthyretin-Mediated Amyloidosis", "Tracking mNIS+7 neuropathy impairment scores and quality of life."),
+    ],
+}
+
+FALLBACK_FAERS = {
+    "DUPIXENT": [
+        ("24018812", "DUPIXENT", "20261118", "Non-Serious", "Injection site erythema, Conjunctivitis, Dry eye", "1"),
+        ("24019045", "DUPIXENT", "20261124", "Yes", "Blepharitis, Keratitis, Ocular hyperaemia", "2"),
+    ],
+    "ICOTYDE": [
+        ("24041102", "ICOTYDE", "20261128", "Non-Serious", "Nasopharyngitis, Upper respiratory tract infection, Headache", "1"),
+        ("24041388", "ICOTYDE", "20261203", "Non-Serious", "Fatigue, Arthralgia, Pruritus", "1"),
+    ],
 }
 
 
 def fetch_live_fda_catalog(limit: int = 30, openfda_key: str | None = None) -> dict[str, list[str]]:
     merged_catalog: dict[str, list[str]] = {k: list(v) for k, v in COMPANY_DRUG_MAP.items()}
 
-    # 1. Try openFDA Drugs@FDA API
     try:
         url = "https://fda.gov"
         params = {"search": "submissions.submission_status:AP", "limit": limit}
@@ -86,14 +122,9 @@ def fetch_live_fda_catalog(limit: int = 30, openfda_key: str | None = None) -> d
     except Exception:
         pass
 
-    # 2. Try NIH ClinicalTrials.gov v2 API
     try:
         ct_url = "https://clinicaltrials.gov"
-        ct_params = {
-            "query.term": "PHASE3",
-            "pageSize": limit,
-            "format": "json",
-        }
+        ct_params = {"query.term": "PHASE3", "pageSize": limit, "format": "json"}
         ct_resp = requests.get(ct_url, params=ct_params, headers=HEADERS, timeout=12)
         if ct_resp.ok:
             for study in ct_resp.json().get("studies", []):
@@ -148,23 +179,31 @@ def seed_sponsor_fallback(sponsor: str, drug_name: str):
             "summary": summary,
             "last_updated": "2026-12-08",
             "ingested_at_utc": now_utc,
-            "classification": "PUBLIC_REGULATORY"
+            "classification": "PUBLIC_REGULATORY",
         }
         for nct, title, status, phase, cond, summary in entries
     ])
     trials_df.to_csv(TRIALS_CSV, index=False)
 
+    drug_upper = drug_name.upper()
+    faers_entries = FALLBACK_FAERS.get(
+        drug_upper,
+        [
+            ("24010001", drug_upper, "20261201", "Non-Serious", "Fatigue, Headache, Nausea", "1"),
+        ],
+    )
     fda_df = pd.DataFrame([
         {
-            "safety_report_id": "24010001",
-            "drug_name": drug_name.upper(),
-            "receive_date": "20261201",
-            "serious": "Non-Serious",
-            "reactions": "Fatigue, Headache, Nausea",
-            "outcome": "1",
+            "safety_report_id": rep_id,
+            "drug_name": d_name,
+            "receive_date": r_date,
+            "serious": serious,
+            "reactions": rx,
+            "outcome": out,
             "ingested_at_utc": now_utc,
-            "classification": "RESTRICTED_PV_DATA"
+            "classification": "RESTRICTED_PV_DATA",
         }
+        for rep_id, d_name, r_date, serious, rx, out in faers_entries
     ])
     fda_df.to_csv(FDA_CSV, index=False)
 
@@ -172,11 +211,12 @@ def seed_sponsor_fallback(sponsor: str, drug_name: str):
 def fetch_live_clinical_trials(sponsor: str = "Regeneron", limit: int = 15, replace: bool = True) -> pd.DataFrame:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     url = "https://clinicaltrials.gov"
+    api_sponsor = SPONSOR_QUERY_ALIASES.get(sponsor, sponsor)
     params = {
-        "query.spons": sponsor,
+        "query.spons": api_sponsor,
         "pageSize": limit,
         "sort": "LastUpdatePostDate:desc",
-        "format": "json"
+        "format": "json",
     }
     resp = requests.get(url, params=params, headers=HEADERS, timeout=20)
     resp.raise_for_status()
@@ -202,7 +242,7 @@ def fetch_live_clinical_trials(sponsor: str = "Regeneron", limit: int = 15, repl
             "summary": desc.get("briefSummary", "No summary provided."),
             "last_updated": status.get("lastUpdatePostDateStruct", {}).get("date", ""),
             "ingested_at_utc": now_utc,
-            "classification": "PUBLIC_REGULATORY"
+            "classification": "PUBLIC_REGULATORY",
         })
 
     new_df = pd.DataFrame(rows)
@@ -215,33 +255,10 @@ def fetch_live_clinical_trials(sponsor: str = "Regeneron", limit: int = 15, repl
         combined.to_csv(TRIALS_CSV, index=False)
     return new_df
 
-FALLBACK_FAERS = {
-    "DUPIXENT": [
-        ("24018812", "DUPIXENT", "20261118", "Non-Serious", "Injection site erythema, Conjunctivitis, Dry eye", "1"),
-        ("24019045", "DUPIXENT", "20261124", "Yes", "Blepharitis, Keratitis, Ocular hyperaemia", "2"),
-        ("24019511", "DUPIXENT", "20261202", "Non-Serious", "Arthralgia, Nasopharyngitis, Headache", "1"),
-    ],
-    "ELIQUIS": [
-        ("24021104", "ELIQUIS", "20261115", "Yes", "Gastrointestinal haemorrhage, Anaemia, Melaena", "2"),
-        ("24021589", "ELIQUIS", "20261129", "Non-Serious", "Epistaxis, Contusion, Dizziness", "1"),
-    ],
-    "PAXLOVID": [
-        ("24030112", "PAXLOVID", "20261120", "Non-Serious", "Dysgeusia, Diarrhoea, Nausea", "1"),
-        ("24030498", "PAXLOVID", "20261201", "Yes", "Drug interaction, Hypertension, Bradycardia", "2"),
-    ],
-}
 
-
-def fetch_live_fda_events(
-    drug_name: str = "DUPIXENT",
-    limit: int = 15,
-    replace: bool = True,
-    openfda_key: str | None = None,
-) -> pd.DataFrame:
+def fetch_live_fda_events(drug_name: str = "DUPIXENT", limit: int = 15, replace: bool = True, openfda_key: str | None = None) -> pd.DataFrame:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     url = "https://fda.gov"
-
-    # Avoid double-quotes for single words so FDA Akamai WAF does not trigger abuse-detection
     clean_drug = drug_name.strip().upper().replace(" ", "+")
     params = {
         "search": f"patient.drug.medicinalproduct:{clean_drug}",
