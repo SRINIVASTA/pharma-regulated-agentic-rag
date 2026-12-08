@@ -18,7 +18,7 @@ def run_copilot_workflow(
     trials_df: pd.DataFrame,
     fda_df: pd.DataFrame,
     api_key: str | None = None,
-    model_name: str = "gpt-4o-mini"
+    model_name: str = "llama-3.3-70b-versatile"
 ) -> dict:
     sanitized_query, pii_flags = redact_pii_phi(user_query)
     allow_pv = check_rbac_access(user_role, "RESTRICTED_PV_DATA")
@@ -37,9 +37,12 @@ def run_copilot_workflow(
     retriever = GovernedHybridRetriever(trials_df, effective_fda_df, allow_restricted=allow_pv)
     retrieved_docs = retriever.retrieve(sanitized_query, top_k=4)
 
-    effective_key = api_key or os.getenv("OPENAI_API_KEY")
+    effective_key = api_key or os.getenv("GROQ_API_KEY")
     if effective_key and retrieved_docs:
-        client = OpenAI(api_key=effective_key)
+        client = OpenAI(
+            api_key=effective_key,
+            base_url="https://groq.com"
+        )
         evidence_block = "\n\n".join(d["content"] for d in retrieved_docs)
         system_prompt = (
             "You are a Regulated Pharmaceutical & Clinical AI Copilot. Answer ONLY using the provided evidence. "
@@ -58,7 +61,7 @@ def run_copilot_workflow(
         answer = completion.choices[0].message.content
     else:
         if not retrieved_docs:
-            answer = "No governed records found in the lakehouse. Click 'Sync Live API Data' in the sidebar first."
+            answer = "No governed records found in the lakehouse. Click 'Sync Selected Sponsor & Drug' in the sidebar first."
         else:
             bullets = [f"- **{d['title']}** ({d['source_type']}): {d['content'][:260]}... [{d['doc_id']}]" for d in retrieved_docs]
             answer = (
