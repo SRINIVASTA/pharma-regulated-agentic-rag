@@ -1,6 +1,7 @@
 from datetime import datetime
 import io
 import os
+from pathlib import Path
 import re
 from zoneinfo import ZoneInfo
 from PIL import Image, ImageChops
@@ -14,10 +15,10 @@ import streamlit as st
 
 IST_TZ = ZoneInfo("Asia/Kolkata")
 
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGO_PATH = os.path.join(ROOT_DIR, "assets", "logo.png")
-QR_PATH = os.path.join(ROOT_DIR, "assets", "qr.png")
-FONTS_DIR = os.path.join(ROOT_DIR, "assets", "fonts")
+ROOT_DIR = Path(__file__).resolve().parents[2]
+LOGO_PATH = str(ROOT_DIR / "assets" / "logo.png")
+QR_PATH = str(ROOT_DIR / "assets" / "qr.png")
+FONTS_DIR = str(ROOT_DIR / "assets" / "fonts")
 
 
 def get_letterhead_config() -> dict:
