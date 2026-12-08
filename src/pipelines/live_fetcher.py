@@ -7,7 +7,7 @@ DATA_DIR = Path("data")
 TRIALS_CSV = DATA_DIR / "silver_clinical_trials.csv"
 FDA_CSV = DATA_DIR / "silver_fda_events.csv"
 HEADERS = {
-    "User-Agent": "PharmaRegulatedAgenticRAG/1.0 (contact: tasrinivass@gmail.com)",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Accept": "application/json",
 }
 
@@ -15,10 +15,15 @@ COMPANY_DRUG_MAP = {
     "Regeneron": ["DUPIXENT", "EYLEA", "LIBTAYO"],
     "Pfizer": ["ELIQUIS", "PAXLOVID", "IBRANCE"],
     "Novartis": ["ENTRESTO", "COSENTYX", "KISQALI"],
-    "Roche": ["OCREVUS", "TECENTRIQ", "HEMLIBRA"],
+    "Roche": ["OCREVUS", "TECENTRIQ", "HEMLIBRA", "WILSERDLY"],
     "Dr. Reddy's": ["METFORMIN", "ATORVASTATIN", "OMEPRAZOLE"],
     "Sun Pharma": ["ATORVASTATIN", "METFORMIN", "PANTOPRAZOLE"],
-    "AstraZeneca": ["TAGRISSO", "FARXIGA", "IMFINZI"],
+    "AstraZeneca": ["TAGRISSO", "FARXIGA", "IMFINZI", "BAXFENDY"],
+    "Vertex": ["JOURNAVX", "TRIKAFTA", "CASGEVY"],
+    "Novo Nordisk": ["AWIQLI", "OZEMPIC", "WEGOVY"],
+    "Johnson & Johnson": ["ICOTYDE", "DARZALEX", "TREMFYA"],
+    "Bayer": ["SUNHARBO", "KERENDIA", "NUBEQA"],
+    "Alnylam": ["LIVSAYIS", "AMVUTTRA", "ONPATTRO"],
 }
 
 FALLBACK_TRIALS = {
@@ -55,29 +60,63 @@ FALLBACK_TRIALS = {
 def fetch_live_fda_catalog(limit: int = 30, openfda_key: str | None = None) -> dict[str, list[str]]:
     merged_catalog: dict[str, list[str]] = {k: list(v) for k, v in COMPANY_DRUG_MAP.items()}
 
-    # Primary: openFDA Drugs@FDA
+    # 1. Try openFDA Drugs@FDA
     try:
         url = "https://fda.gov"
         params = {"search": "submissions.submission_status:AP", "limit": limit}
         if openfda_key:
             params["api_key"] = openfda_key.strip()
-        resp = requests.get(url, params=params, headers=HEADERS, timeout=12)
-        resp.raise_for_status()
-        for item in resp.json().get("results", []):
-            sponsor = str(item.get("sponsor_name", "")).strip().title()
-            brands = [
-                str(p.get("brand_name", "")).strip().upper()
-                for p in item.get("products", [])
-                if p.get("brand_name")
-            ]
-            if sponsor and brands:
-                merged_catalog.setdefault(sponsor, [])
-                for b in brands:
-                    if b not in merged_catalog[sponsor]:
-                        merged_catalog[sponsor].append(b)
-        return merged_catalog
+        resp = requests.get(url, params=params, headers=HEADERS, timeout=10)
+        if resp.ok and resp.text.strip():
+            for item in resp.json().get("results", []):
+                sponsor = str(item.get("sponsor_name", "")).strip().title()
+                brands = [
+                    str(p.get("brand_name", "")).strip().upper()
+                    for p in item.get("products", [])
+                    if p.get("brand_name")
+                ]
+                if sponsor and brands:
+                    merged_catalog.setdefault(sponsor, [])
+                    for b in brands:
+                        if b not in merged_catalog[sponsor]:
+                            merged_catalog[sponsor].append(b)
+            return merged_catalog
     except Exception:
         pass
+
+    # 2. Try NIH ClinicalTrials.gov v2 Active Studies
+    try:
+        ct_url = "https://clinicaltrials.gov"
+        ct_params = {
+            "query.term": "PHASE3",
+            "pageSize": limit,
+            "format": "json",
+        }
+        ct_resp = requests.get(ct_url, params=ct_params, headers=HEADERS, timeout=12)
+        if ct_resp.ok and ct_resp.text.strip():
+            for study in ct_resp.json().get("studies", []):
+                proto = study.get("protocolSection", {})
+                sponsor = (
+                    proto.get("sponsorCollaboratorsModule", {})
+                    .get("leadSponsor", {})
+                    .get("name", "")
+                    .strip()
+                )
+                interventions = proto.get("armsInterventionsModule", {}).get("interventions", [])
+                drugs = [
+                    str(iv.get("name", "")).strip().upper()
+                    for iv in interventions
+                    if iv.get("type") == "DRUG" and iv.get("name")
+                ]
+                if sponsor and drugs:
+                    merged_catalog.setdefault(sponsor, [])
+                    for d in drugs:
+                        if d not in merged_catalog[sponsor]:
+                            merged_catalog[sponsor].append(d)
+    except Exception:
+        pass
+
+    return merged_catalog
 
     # Secondary Live Source (Zero-Key Cloud-Safe): NIH ClinicalTrials.gov v2
     ct_url = "https://clinicaltrials.gov"
