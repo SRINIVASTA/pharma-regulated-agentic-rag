@@ -79,7 +79,7 @@ flowchart TD
 
 ### Key Capabilities
 
-* **Live + Governed Regulatory Sync:** Fetches live studies from NIH ClinicalTrials.gov v2 and adverse events from openFDA FAERS across 12+ global pharma sponsors (`Regeneron`, `Pfizer`, `Novartis`, `Roche`, `AstraZeneca`, `Vertex`, `Novo Nordisk`, `Johnson & Johnson`, `Bayer`, `Alnylam`, `Dr. Reddy's`, `Sun Pharma`) with instant governed fallback datasets.
+* **Live + Governed Regulatory Sync:** Fetches live studies from NIH ClinicalTrials.gov v2 and adverse events from openFDA FAERS across 12+ global pharma sponsors (`Alnylam`, `AstraZeneca`, `Bayer`, `Dr. Reddy's`, `Johnson & Johnson`, `Novartis`, `Novo Nordisk`, `Pfizer`, `Regeneron`, `Roche`, `Sun Pharma`, `Vertex`) with instant governed fallback datasets.
 * **HIPAA Safe Harbor PHI Scrubbing & RBAC:** Redacts emails, phone numbers, SSNs, patient names, DOBs, and MRNs from both user queries and uploaded custom CSVs, while restricting `External_Auditor` roles from viewing `RESTRICTED_PV_DATA`.
 * **Self-Correcting Grounding Gate:** Verifies lexical overlap, citation precision, and sentence-level citation coverage (`PASS` ≥ `0.65`), automatically triggering a repair pass if an LLM emits ungrounded claims or invalid IDs.
 * **21 CFR Part 11 Audit Chain & Letterhead PDF Dispatch:** Appends every query, electronic reviewer sign-off, and email dispatch to a tamper-evident SHA-256 hash chain (`prev_hash` → `record_hash`), and exports a 1-page custom letterhead PDF directly via Gmail SMTP.
