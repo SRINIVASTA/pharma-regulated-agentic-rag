@@ -38,19 +38,15 @@ class GovernedHybridRetriever:
 
         corpus = [d["content"] for d in self.docs]
 
-        # Word-level TF-IDF for exact medical/regulatory terminology
+        # Fit on corpus first, then transform query so feature dimensions match
         word_vec = TfidfVectorizer(stop_words="english")
-        word_scores = cosine_similarity(
-            word_vec.fit_transform([query]),
-            word_vec.fit_transform(corpus)
-        ).flatten()
+        word_matrix = word_vec.fit_transform(corpus)
+        word_scores = cosine_similarity(word_vec.transform([query]), word_matrix).flatten()
 
         # Character n-gram TF-IDF for typo resilience (e.g., "CLINIC TRAILS" -> "Clinical Trials")
         char_vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5))
-        char_scores = cosine_similarity(
-            char_vec.fit_transform([query]),
-            char_vec.fit_transform(corpus)
-        ).flatten()
+        char_matrix = char_vec.fit_transform(corpus)
+        char_scores = cosine_similarity(char_vec.transform([query]), char_matrix).flatten()
 
         scores = (0.7 * word_scores) + (0.3 * char_scores)
 
