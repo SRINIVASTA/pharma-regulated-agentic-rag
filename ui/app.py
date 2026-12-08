@@ -149,7 +149,20 @@ with st.sidebar:
 trials_df, fda_df = load_lakehouse_tables()
 use_groq = (engine_mode == "Groq Cloud LLM (API Key)") and bool(api_key.strip())
 
-col1, col2, col3, col4 = st.columns(4)
+st.markdown(
+    """
+    <style>
+    [data-testid="stMetricValue"] {
+        font-size: 1.35rem !important;
+        white-space: normal !important;
+        overflow-wrap: break-word !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+col1, col2, col3, col4 = st.columns([0.9, 0.9, 1.4, 1.8])
 col1.metric("Governed Clinical Trials", len(trials_df))
 col2.metric("FDA Safety Reports (FAERS)", len(fda_df) if user_role != "External_Auditor" else "Masked (RBAC)")
 col3.metric("Active RBAC Role", user_role)
