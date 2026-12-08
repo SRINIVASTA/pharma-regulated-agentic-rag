@@ -1,50 +1,62 @@
 # 🧬 Pharma Regulated Agentic AI & RAG Copilot
-### Governed Clinical Trials & Pharmacovigilance Intelligence Framework
 
-This repository serves as an enterprise-grade, self-contained **Forward Deployment AI Copilot** engineered for regulated pharmaceutical and clinical environments. It connects directly to **live U.S. NIH ClinicalTrials.gov v2** and **openFDA FAERS** endpoints with a resilient **CSV Silver Lakehouse**, enforces **PII/PHI redaction and Role-Based Access Control (RBAC)** policies, routes queries across **Telemetry Aggregations and Hybrid Citation RAG**, and scores every output through an automated **Grounding Faithfulness Gate**.
+A regulated pharmaceutical intelligence platform (`http://localhost:8501`) for **Clinical Trial Protocol Analysis** and **Pharmacovigilance (PV) Signal Detection**, powered by live NIH ClinicalTrials.gov v2 + openFDA FAERS ingestion, HIPAA Safe Harbor PII/PHI redaction, RBAC governance, self-correcting hybrid RAG, and a **21 CFR Part 11 SHA-256 hash-chained compliance ledger**.
 
-### About
+## About
 
-**Regulated Pharma Agentic AI & RAG Copilot** built with **Streamlit**, **FastAPI**, **TF-IDF Hybrid Retrieval**, and **OpenAI / Local Grounded Synthesis**. Features **live ClinicalTrials.gov & openFDA ingestion**, **automated PII/PHI redaction**, **RBAC masking for restricted pharmacovigilance data**, and **immutable JSONL compliance audit trails**.
+**Pharma Regulated Agentic AI & RAG Copilot** provides an auditable, GxP-ready intelligence workflow that combines deterministic SQL/telemetry aggregation with grounded Retrieval-Augmented Generation (RAG). It runs both in **Zero-API Local Grounded Mode** and **Groq Cloud LLM Mode** (`openai/gpt-oss-120b`), complete with automated faithfulness gating, electronic reviewer sign-off, custom letterhead PDF reporting, and Gmail SMTP dispatch.
 
-### ⭐ Show Your Support
+Built and maintained by [@SRINIVASTA](https://github.com/SRINIVASTA), this repository hosts a Streamlit command center (`ui/app.py`), a FastAPI REST microservice (`api/main.py`), a source-balanced hybrid TF-IDF retriever, cryptographic SHA-256 audit lineage, and ReportLab executive PDF generation.
 
-If you like the UI design, governance guardrails, or regulated clinical AI architecture behind **Pharma Regulated Agentic RAG**, please consider giving this repository a **Star ⭐** on GitHub! It helps showcase this work and motivates future builds.
+<img src="assets/desktop.png">
 
----
+## Modules in this repo
 
-## Architecture Overview
+| Module | Description |
+| :--- | :--- |
+| `ui/app.py` | Main Streamlit workspace featuring live sponsor/drug sync, custom CSV upload with automatic PHI scrubbing, RBAC role switching, 21 CFR Part 11 electronic sign-off, interactive telemetry charts, and sidebar PDF/Gmail dispatch. |
+| `src/pipelines/live_fetcher.py` | Live ingestion pipeline for **NIH ClinicalTrials.gov v2** and **openFDA FAERS** with sponsor query aliasing (`Janssen`, `Hoffmann-La Roche`), WAF protection, and multi-sponsor governed baseline fallbacks. |
+| `src/rag/retriever.py` | Source-balanced hybrid retriever combining word-level TF-IDF, character n-gram TF-IDF (typo & drug-suffix resilience), clinical synonym expansion, and exact `NCT` / `FAERS` ID boosting. |
+| `src/agents/copilot_agent.py` | 3-way agentic router (`HYBRID_SQL_AND_RAG`, `PHARMACOVIGILANCE_SIGNAL_ANALYSIS`, `RAG_EVIDENCE_SYNTHESIS`) with Groq LLM integration, ASCII citation normalization, and a self-correcting faithfulness reflection loop. |
+| `src/evals/evaluator.py` | Grounding faithfulness gate measuring domain-filtered lexical overlap, citation precision, sentence-level citation coverage, and blocking hallucinated document IDs. |
+| `src/governance/guardrails.py` | HIPAA Safe Harbor PII/PHI redactor (queries & uploaded CSVs), RBAC policy enforcement (`Clinical_Scientist`, `Safety_Officer`, `External_Auditor`), and an immutable **SHA-256 hash-chained audit trail** (`prev_hash` → `record_hash`) with electronic sign-off. |
+| `src/governance/pharma_pdf_builder.py` | Single-page executive ReportLab PDF generator rendering custom `[header]`/`[footer]` letterheads, governance metadata tables, grounded synthesis, and structured source lineage. |
+| `src/governance/email_service.py` | SSL SMTP dispatch service (`https://gmail.com`) with privacy-preserving recipient masking and automated audit trail logging. |
 
-### System Data Flow Architecture
-The diagram below illustrates how live regulatory APIs and custom CSV datasets flow through governance guardrails, hybrid retrieval, and grounding verification before reaching the end user:
+### Architecture & Governance Workflow
 
 ```mermaid
 flowchart TD
-    subgraph Data_Ingestion_Layer [Data Ingestion & Silver CSV Layer]
-        A[live_fetcher.py<br>ClinicalTrials.gov v2 & openFDA APIs] e1@-->|Live JSON / Seed Fallback| B[(Governed CSV Lakehouse<br>silver_clinical_trials & silver_fda_events)]
-        U[ui/app.py<br>Custom CSV Uploader] e2@-->|User Datasets| B
+    subgraph Ingestion_Layer["1. Live Regulatory Data & Lakehouse Layer"]
+        A["NIH ClinicalTrials.gov v2 API"] e1@-->|"Sponsor Query + Aliases"| C["live_fetcher.py<br>Silver CSV Lakehouse"]
+        B["openFDA FAERS Drug Event API"] e2@-->|"Drug Product Query"| C
+        U["Custom CSV Uploader"] e3@-->|"sanitize_dataframe_phi()"| C
     end
 
-    subgraph Governance_Security_Layer [Governance & Guardrail Layer]
-        Q[User Query + Active Role] e3@--> C[guardrails.py<br>PII/PHI Regex Redactor]
-        C e4@-->|Sanitized Query| D{guardrails.py<br>RBAC Access Policy}
-        B e5@-->|Public & Restricted Records| D
+    subgraph Governance_Input_Layer["2. Privacy & Access Governance Gate"]
+        Q["User Query & Active RBAC Role"] e4@-->|"HIPAA Regex Redaction"| D["guardrails.py<br>PII/PHI Scrubber"]
+        D e5@-->|"Role Check"| E{"RBAC Policy"}
+        E e6@-->|"Clinical_Scientist / Safety_Officer"| F["Full Access: Trials + FAERS"]
+        E e7@-->|"External_Auditor"| G["Masked: Trials Only"]
     end
 
-    subgraph Agentic_RAG_Engine [Agentic Routing & Grounded Synthesis]
-        D e6@-->|Role-Filtered Context| E[copilot_agent.py<br>Supervisor Intent Router]
-        E e7@-->|HYBRID_SQL_AND_RAG| F[Telemetry Aggregator<br>Phase / Status / Seriousness Counts]
-        E e8@-->|RAG_EVIDENCE_SYNTHESIS| G[retriever.py<br>TF-IDF + Exact ID Boost Retriever]
-        F & G e9@--> H[Grounded Synthesizer<br>OpenAI GPT-4o-mini / Local Extractive]
+    subgraph Agentic_RAG_Layer["3. Agentic Router & Hybrid RAG Engine"]
+        F e8@--> H["copilot_agent.py<br>3-Way Intent Router"]
+        G e9@--> H
+        H e10@-->|"Word + Char TF-IDF & Synonyms"| I["retriever.py<br>Source-Balanced Evidence"]
+        I e11@--> J{"Synthesis Mode"}
+        J e12@-->|"Zero-API Fallback"| K["Local Grounded Extractive Summary"]
+        J e13@-->|"Groq Cloud API"| L["Groq LLM + Self-Correcting Loop"]
     end
 
-    subgraph Evaluation_Audit_Layer [Evaluation & Compliance Audit Layer]
-        H e10@--> I[evaluator.py<br>Citation Precision & Faithfulness Gate]
-        I e11@-->|Score >= 0.65 PASS| J[ui/app.py & api/main.py<br>Verified Response + Citations]
-        I e12@-->|Write Immutable Record| K[(governance_audit.jsonl<br>Lineage & Compliance Trail)]
+    subgraph Compliance_Export_Layer["4. Faithfulness Gate, 21 CFR Part 11 Ledger & Export"]
+        K e14@--> M["evaluator.py<br>Faithfulness & Hallucination Gate"]
+        L e15@--> M
+        M e16@-->|"SHA-256 Hash Chain"| N["governance_audit.jsonl<br>Immutable Audit & Sign-Off"]
+        N e17@--> O["pharma_pdf_builder.py<br>1-Page Custom Letterhead PDF"]
+        O e18@--> P["email_service.py<br>Gmail SSL SMTP Dispatch"]
     end
 
-    %% Running Flow Animation Definitions
     e1@{ animate: true }
     e2@{ animate: true }
     e3@{ animate: true }
@@ -57,147 +69,109 @@ flowchart TD
     e10@{ animate: true }
     e11@{ animate: true }
     e12@{ animate: true }
-
-    %% Clean Light-Friendly Subgraph Styling
-    style Data_Ingestion_Layer fill:#f4f6f9,stroke:#90a4ae,stroke-width:1.5px,color:#1a1a1a
-    style Governance_Security_Layer fill:#fff8e1,stroke:#f9a825,stroke-width:2px,color:#1a1a1a
-    style Agentic_RAG_Engine fill:#e3f2fd,stroke:#1976d2,stroke-width:2px,color:#1a1a1a
-    style Evaluation_Audit_Layer fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1a1a1a
+    e13@{ animate: true }
+    e14@{ animate: true }
+    e15@{ animate: true }
+    e16@{ animate: true }
+    e17@{ animate: true }
+    e18@{ animate: true }
 ```
 
-### Governance & Grounding Logic Flow
-The Copilot enforces deterministic security checks before retrieval and validates every generated claim against source evidence:
+### Key Capabilities
 
-```mermaid
-flowchart TD
-    Start[Incoming Clinical / PV Query] --> PII_Scan{Scan for PII / PHI}
-    
-    PII_Scan -->|Email / Phone / SSN / MRN Found| Redact[Mask with Redaction Tags & Flag Audit]
-    PII_Scan -->|Clean Query| RBAC_Check{Evaluate Active RBAC Role}
-    Redact --> RBAC_Check
-    
-    RBAC_Check -->|Clinical_Scientist / Safety_Officer| Full_Access[Allow PUBLIC_REGULATORY + RESTRICTED_PV_DATA]
-    RBAC_Check -->|External_Auditor| Restricted_Access[Mask FAERS PV Data / Allow Public Trials Only]
-    
-    Full_Access --> Retrieve[Retrieve Relevant Evidence + Telemetry]
-    Restricted_Access --> Retrieve
-    
-    Retrieve --> Grounding_Gate{Evaluate Faithfulness & Citations}
-    Grounding_Gate -->|Faithfulness >= 0.65| Pass[Publish Verified Answer & Log PASS]
-    Grounding_Gate -->|Faithfulness < 0.65| Warn[Flag Low Grounding Warning & Log WARN]
+* **Live + Governed Regulatory Sync:** Fetches live studies from NIH ClinicalTrials.gov v2 and adverse events from openFDA FAERS across 12+ global pharma sponsors (`Regeneron`, `Pfizer`, `Novartis`, `Roche`, `AstraZeneca`, `Vertex`, `Novo Nordisk`, `Johnson & Johnson`, `Bayer`, `Alnylam`, `Dr. Reddy's`, `Sun Pharma`) with instant governed fallback datasets.
+* **HIPAA Safe Harbor PHI Scrubbing & RBAC:** Redacts emails, phone numbers, SSNs, patient names, DOBs, and MRNs from both user queries and uploaded custom CSVs, while restricting `External_Auditor` roles from viewing `RESTRICTED_PV_DATA`.
+* **Self-Correcting Grounding Gate:** Verifies lexical overlap, citation precision, and sentence-level citation coverage (`PASS` ≥ `0.65`), automatically triggering a repair pass if an LLM emits ungrounded claims or invalid IDs.
+* **21 CFR Part 11 Audit Chain & Letterhead PDF Dispatch:** Appends every query, electronic reviewer sign-off, and email dispatch to a tamper-evident SHA-256 hash chain (`prev_hash` → `record_hash`), and exports a 1-page custom letterhead PDF directly via Gmail SMTP.
 
-    %% Clean Light-Friendly Node Styling
-    style Start fill:#e3f2fd,stroke:#1976d2,stroke-width:2px,color:#1a1a1a
-    style PII_Scan fill:#fff8e1,stroke:#f57c00,stroke-width:1.5px,color:#1a1a1a
-    style Redact fill:#ffebee,stroke:#d32f2f,stroke-width:1.5px,color:#1a1a1a
-    style RBAC_Check fill:#f3e5f5,stroke:#7b1fa2,stroke-width:1.5px,color:#1a1a1a
-    style Pass fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,color:#1a1a1a
-    style Warn fill:#fbe9e7,stroke:#e64a19,stroke-width:1.5px,color:#1a1a1a
-```
-
----
-
-## Repository Tree
+## Repository Structure
 
 ```text
 pharma-regulated-agentic-rag/
-│
-├── .github/
-│   └── workflows/
-│       └── ci_eval.yml                # Automated CI/CD PII, RBAC & grounding gate check
-│
-├── api/
-│   └── main.py                        # FastAPI REST endpoints (/health, /sync, /ask)
-│
+├── assets/
+│   ├── desktop.png                 # Dashboard preview screenshot
+│   ├── logo.png                    # Custom letterhead logo
+│   └── qr.png                      # Custom letterhead QR code
 ├── src/
-│   ├── __init__.py
 │   ├── agents/
-│   │   ├── __init__.py
-│   │   └── copilot_agent.py           # Supervisor intent router & grounded synthesizer
+│   │   └── copilot_agent.py        # 3-way intent router, Groq synthesis & self-correction
 │   ├── evals/
-│   │   ├── __init__.py
-│   │   └── evaluator.py               # Inline citation precision & faithfulness scorer
+│   │   └── evaluator.py            # Grounding faithfulness & hallucination gate
 │   ├── governance/
-│   │   ├── __init__.py
-│   │   └── guardrails.py              # PII/PHI regex redactor, RBAC & JSONL audit logger
+│   │   ├── guardrails.py           # HIPAA PHI redaction, RBAC, SHA-256 ledger & sign-off
+│   │   ├── letterhead.py           # ReportLab dynamic letterhead & footer components
+│   │   ├── pharma_pdf_builder.py   # 1-page executive clinical/PV PDF builder
+│   │   └── email_service.py        # SSL SMTP Gmail dispatch service
 │   ├── pipelines/
-│   │   ├── __init__.py
-│   │   └── live_fetcher.py            # ClinicalTrials.gov v2 + openFDA CSV ingestion
-│   └── rag/
-│       ├── __init__.py
-│       └── retriever.py               # TF-IDF cosine retriever with exact ID boosting
-│
+│   │   └── live_fetcher.py         # ClinicalTrials.gov v2 & openFDA FAERS ingestion
+│   ├── rag/
+│   │   └── retriever.py            # Source-balanced hybrid word/char TF-IDF retriever
+│   └── ui_theme.py                 # Custom dark-mode theme & fixed brand footer
 ├── ui/
-│   └── app.py                         # Interactive Streamlit governance & copilot console
-│
-├── Dockerfile                         # Container image for Streamlit & FastAPI
-├── docker-compose.yml                 # Multi-service orchestration sharing ./data volume
-├── requirements.txt                   # Python dependencies
+│   └── app.py                      # Main Streamlit application
+├── api/
+│   └── main.py                     # FastAPI REST endpoints
+├── requirements.txt                # Python dependencies
 └── README.md
 ```
 
----
+## Installation & Local Setup
 
-## Core System Architecture Breakdown
+You can clone and run the **Pharma Regulated Agentic AI & RAG Copilot** locally across Windows, macOS, and Linux:
 
-### 🤖 Agentic AI Subsystem (`src/agents/`)
-* **`copilot_agent.py`:** Routes user questions between `HYBRID_SQL_AND_RAG` (telemetry aggregations + document evidence) and `RAG_EVIDENCE_SYNTHESIS`. Supports zero-temperature `gpt-4o-mini` generation with strict inline `[NCT...]` / `[FAERS-...]` citation enforcement as well as a local extractive fallback mode that runs without an API key.
+### 1. Clone the repository
 
-### 🛡️ Governance & Evaluation Layers (`src/governance/` & `src/evals/`)
-* **`guardrails.py`:** Automatically scans and redacts emails, phone numbers, SSNs, and patient Medical Record Numbers (`MRN-...`) prior to retrieval, enforces role-based access control (`Clinical_Scientist`, `Safety_Officer`, `External_Auditor`), and appends every transaction to `data/governance_audit.jsonl`.
-* **`evaluator.py`:** Verifies that inline bracket citations map strictly to retrieved context documents and computes a composite **Grounding Faithfulness** score (gate threshold: `>= 0.65`).
-
-### 🌐 Regulatory Ingestion & Hybrid Retrieval (`src/pipelines/` & `src/rag/`)
-* **`live_fetcher.py`:** Connects to **NIH ClinicalTrials.gov v2** and **openFDA FAERS** with linked sponsor-to-drug mapping (`Regeneron`, `Pfizer`, `Novartis`, `Roche`, `AstraZeneca`, `Dr. Reddy's`, `Sun Pharma`), resilient cloud fallback datasets, and CSV persistence.
-* **`retriever.py`:** Builds a role-filtered TF-IDF index over protocol summaries and pharmacovigilance reports, boosting exact document ID matches while filtering out zero-relevance noise.
-
-### 🖥️ Dual Execution Interfaces (`ui/` & `api/`)
-* **`ui/app.py`:** Interactive Streamlit console featuring linked sponsor/drug selectors, custom CSV uploaders, live RBAC role switching, citation inspection, and downloadable CSV audit logs.
-* **`api/main.py`:** Production-ready FastAPI microservice exposing `/health`, `/sync`, and `/ask` endpoints for programmatic integration.
-
----
-
-## Quickstart
-
-### 1. Run Locally with Streamlit
 ```bash
+git clone https://github.com
+cd pharma-regulated-agentic-rag
+```
+
+### 2. Set up Python environment
+
+```bash
+# Create virtual environment
+python -m venv venv
+
+# Activate on Windows
+venv\Scripts\activate
+
+# Activate on macOS / Linux
+source venv/bin/activate
+
+# Install dependencies
 pip install -r requirements.txt
+```
+
+### 3. Launch the application
+
+```bash
 streamlit run ui/app.py
 ```
 
-### 2. Run via Docker Compose (UI + FastAPI)
-```bash
-docker-compose up --build
-```
-* **Streamlit Console:** `http://localhost:8501`
-* **FastAPI Swagger Docs:** `http://localhost:8000/docs`
+Open your browser and navigate to `http://localhost:8501`.
 
----
+## License
+
+This repository is licensed under the MIT License — Copyright (c) 2026 [SRINIVASTA](https://github.com/SRINIVASTA).
 
 ## Disclaimer
 
-This project is a regulated pharmaceutical AI proof-of-concept intended strictly for educational, research, and technical evaluation purposes. While it connects to public NIH ClinicalTrials.gov and openFDA FAERS endpoints, it should not be used for live clinical decision-making, medical diagnosis, or validated GxP regulatory submissions without independent clinical and compliance verification.
+This software is intended for pharmaceutical data engineering, pharmacovigilance research, and GxP compliance workflow demonstrations. It does not constitute clinical, medical, or regulatory advice, and users must independently verify AI-synthesized outputs against authoritative regulatory sources.
 
-Users are responsible for securing their own `OPENAI_API_KEY` locally (such as via `.streamlit/secrets.toml`, environment variables, or the sidebar password input) and adhering to applicable data privacy and API usage policies.
+## ⭐ Support & Contribution
 
----
+If you clone, test, or build upon this repository, please consider giving it a **Star (⭐)** on GitHub—it helps others discover the project and supports continued development.
 
-## 🛡️ License, Copyright & Compliance Notices
-
-**All Rights Reserved © 2026 T A Srinivas.**
-
-> **Strict Intellectual Property Notice:** This repository is strictly for portfolio viewing and technical evaluation purposes. **DO NOT COPY, CLONE, FORK, OR REDISTRIBUTE** this source code, architecture, or documentation. Stolen copies or unauthorized forks will be reported immediately for a **GitHub DMCA copyright takedown**.
-
-For corporate licensing, enterprise deployment, or commercial inquiries, please contact **`tasrinivass@gmail.com`**.
-
-* **Lead Architect & Developer:** [T A Srinivas (SRINIVASTA)](https://github.com/SRINIVASTA)
+* **Found a bug or have an idea?** Open an [Issue](https://github.com).
+* **Want to improve the code?** Feel free to **Fork** this repository and submit a Pull Request.
+* **Lead Architect & Developer:** [Srinivasta](https://github.com/SRINIVASTA)
 
 ### 🌐 Let’s Connect
 
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-0077B5?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/srinivas-t-a-557637119/)
 [![Kaggle](https://img.shields.io/badge/Kaggle-20BEFF?style=for-the-badge&logo=kaggle&logoColor=white)](https://www.kaggle.com/srinivasta)
 [![Email](https://img.shields.io/badge/Email-D14836?style=for-the-badge&logo=gmail&logoColor=white)](mailto:tasrinivass@gmail.com)
-[![GitHub](https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/srinivasta)
+[![GitHub](https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/SRINIVASTA)
 [![Website](https://img.shields.io/badge/Website-000000?style=for-the-badge&logo=website&logoColor=white)](https://srinivasta.github.io)
 
-💡 Engineered with governed Agentic RAG, automated PII/PHI redaction, and RBAC compliance guardrails to bridge live regulatory endpoints with auditable clinical intelligence.
+💡 *Engineered with regulated data governance, cryptographic auditability, and grounded agentic reasoning to bridge clinical trial protocols and real-world pharmacovigilance intelligence.*
