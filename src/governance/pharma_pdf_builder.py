@@ -16,26 +16,6 @@ from src.governance.letterhead import (
 )
 
 
-def _safe_default_cfg() -> dict:
-    try:
-        return get_letterhead_config()
-    except Exception:
-        return {
-            "header_company": "PHARMA REGULATED AI & RAG COPILOT",
-            "header_tagline": "Governed Clinical Trials & Pharmacovigilance Intelligence",
-            "founder_name": "T A Srinivas",
-            "founder_title": "Lead AI Architect",
-            "header_address": "Visakhapatnam, Andhra Pradesh, India",
-            "username": "tasrinivass@gmail.com",
-            "phone": "",
-            "qr_label": "Verify",
-            "footer_company": "Pharma Regulated AI Copilot",
-            "footer_founder": "T A Srinivas",
-            "footer_services": "21 CFR Part 11 Governed Clinical & PV Intelligence",
-            "footer_contact": "tasrinivass@gmail.com",
-        }
-
-
 def build_pharma_brief_pdf(
     sponsor: str,
     drug_name: str,
@@ -44,7 +24,7 @@ def build_pharma_brief_pdf(
     result: dict,
     signed_off_hash: str | None = None,
 ) -> bytes:
-    cfg = _safe_default_cfg()
+    cfg = get_letterhead_config()
     generated_ist = datetime.now(IST_TZ).strftime("%d-%b-%Y %I:%M %p IST")
 
     buf = io.BytesIO()
@@ -53,8 +33,8 @@ def build_pharma_brief_pdf(
         pagesize=portrait(letter),
         leftMargin=36,
         rightMargin=36,
-        topMargin=24,
-        bottomMargin=42,
+        topMargin=18,
+        bottomMargin=36,
     )
 
     styles = getSampleStyleSheet()
@@ -62,37 +42,37 @@ def build_pharma_brief_pdf(
         "BriefTitle",
         parent=styles["Heading1"],
         fontName=BOLD_FONT,
-        fontSize=12.5,
+        fontSize=11.5,
         textColor=colors.HexColor("#1A2B4C"),
-        spaceBefore=6,
-        spaceAfter=6,
+        spaceBefore=4,
+        spaceAfter=4,
     )
     section_style = ParagraphStyle(
         "SectionHeading",
         parent=styles["Heading2"],
         fontName=BOLD_FONT,
-        fontSize=10.5,
+        fontSize=9.8,
         textColor=colors.HexColor("#1A2B4C"),
-        spaceBefore=10,
-        spaceAfter=4,
+        spaceBefore=6,
+        spaceAfter=2,
     )
     body_style = ParagraphStyle(
         "GovernedBody",
         parent=styles["Normal"],
         fontName=REGULAR_FONT,
-        fontSize=9.5,
-        leading=13.5,
+        fontSize=8.8,
+        leading=11.8,
         textColor=colors.HexColor("#1E293B"),
-        spaceAfter=6,
+        spaceAfter=3.5,
     )
     caption_style = ParagraphStyle(
         "EvidenceCaption",
         parent=styles["Normal"],
         fontName=REGULAR_FONT,
-        fontSize=8.5,
-        leading=11.5,
+        fontSize=8.0,
+        leading=10.5,
         textColor=colors.HexColor("#334155"),
-        spaceAfter=4,
+        spaceAfter=2,
     )
 
     metrics = result.get("eval_metrics", {})
@@ -101,12 +81,11 @@ def build_pharma_brief_pdf(
     pii_label = ", ".join(result.get("pii_flags", [])) or "Clean (0 Leaks)"
 
     story = [
-        Page1LetterheadBlock(cfg=cfg, generated_at_ist=generated_ist, width=540, height=68),
-        Spacer(1, 8),
+        Page1LetterheadBlock(cfg=cfg, generated_at_ist=generated_ist, width=540, height=64),
+        Spacer(1, 4),
         Paragraph("REGULATED CLINICAL & PHARMACOVIGILANCE INTELLIGENCE BRIEF", title_style),
     ]
 
-    # Governance & Audit Metadata Table
     meta_rows = [
         ["Sponsor / Drug Product", f"{sponsor} / {drug_name}", "Active RBAC Role", user_role],
         ["Agent Execution Route", result.get("route", "N/A"), "PII / PHI Guardrail", pii_label],
@@ -129,16 +108,16 @@ def build_pharma_brief_pdf(
             ("FONTNAME", (0, 0), (-1, -1), REGULAR_FONT),
             ("FONTNAME", (0, 0), (0, -1), BOLD_FONT),
             ("FONTNAME", (2, 0), (2, -1), BOLD_FONT),
-            ("FONTSIZE", (0, 0), (-1, -1), 7.8),
+            ("FONTSIZE", (0, 0), (-1, -1), 7.5),
             ("TEXTCOLOR", (0, 0), (-1, -1), colors.HexColor("#1E293B")),
             ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F1F5F9")),
             ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#F1F5F9")),
             ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
             ("SPAN", (1, 3), (3, 3)),
-            ("PADDING", (0, 0), (-1, -1), 4),
+            ("PADDING", (0, 0), (-1, -1), 3),
         ])
     )
-    story.extend([meta_table, Spacer(1, 10)])
+    story.extend([meta_table, Spacer(1, 6)])
 
     # 1. Governed Query
     story.append(Paragraph("1. Governed Query (PII/PHI Sanitized)", section_style))
@@ -152,20 +131,25 @@ def build_pharma_brief_pdf(
             story.append(Paragraph(clean_pdf_text(cleaned_line), body_style))
 
     # 3. Retrieved Evidence Citations
-    story.append(Paragraph("3. Verified Source Evidence & Lineage", section_style))
+    evidence_flowables = [Paragraph("3. Verified Source Evidence & Lineage", section_style)]
     for doc_item in result.get("retrieved_docs", []):
         header_line = (
             f"<b>[{clean_pdf_text(doc_item['doc_id'])}]</b> | "
             f"{clean_pdf_text(doc_item['source_type'])} | "
             f"Relevance: {doc_item['relevance_score']}"
         )
-        story.append(
+        evidence_flowables.append(
             KeepTogether([
                 Paragraph(header_line, caption_style),
                 Paragraph(clean_pdf_text(doc_item["content"]), caption_style),
-                Spacer(1, 3),
+                Spacer(1, 2),
             ])
         )
+
+    if len(result.get("retrieved_docs", [])) <= 5:
+        story.append(KeepTogether(evidence_flowables))
+    else:
+        story.extend(evidence_flowables)
 
     def _on_page(canvas, d):
         draw_letterhead_footer(canvas, d, cfg)
