@@ -35,21 +35,39 @@ class GovernedHybridRetriever:
     def retrieve(self, query: str, top_k: int = 4) -> list[dict]:
         if not self.docs:
             return []
-        corpus = [d["content"] for d in self.docs]
-        vectorizer = TfidfVectorizer(stop_words="english")
-        tfidf_matrix = vectorizer.fit_transform(corpus)
-        query_vec = vectorizer.transform([query])
-        scores = cosine_similarity(query_vec, tfidf_matrix).flatten()
 
+        corpus = [d["content"] for d in self.docs]
+
+        # Word-level TF-IDF for exact medical/regulatory terminology
+        word_vec = TfidfVectorizer(stop_words="english")
+        word_scores = cosine_similarity(
+            word_vec.fit_transform([query]),
+            word_vec.fit_transform(corpus)
+        ).flatten()
+
+        # Character n-gram TF-IDF for typo resilience (e.g., "CLINIC TRAILS" -> "Clinical Trials")
+        char_vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5))
+        char_scores = cosine_similarity(
+            char_vec.fit_transform([query]),
+            char_vec.fit_transform(corpus)
+        ).flatten()
+
+        scores = (0.7 * word_scores) + (0.3 * char_scores)
+
+        # Exact ID boost (e.g., NCT05844120 or FAERS-24010001)
         q_upper = query.upper()
         for idx, doc in enumerate(self.docs):
             if doc["doc_id"].upper() in q_upper:
                 scores[idx] += 1.0
 
+        # If all scores are effectively zero (broad count query), return top records cleanly
+        if scores.max() <= 0.01:
+            return [{**doc, "relevance_score": 0.0} for doc in self.docs[:top_k]]
+
         ranked_indices = scores.argsort()[::-1][:top_k]
         results = []
         for idx in ranked_indices:
-            if scores[idx] <= 0.0 and results:
+            if scores[idx] <= 0.01 and results:
                 continue
             item = self.docs[idx].copy()
             item["relevance_score"] = round(float(scores[idx]), 3)
